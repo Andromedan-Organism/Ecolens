@@ -100,6 +100,28 @@
     };
   }
 
+  async function improvePromptBackend(prompt, { fetchImpl, backendUrl }) {
+    const response = await fetchImpl(`${backendUrl.replace(/\/+$/, '')}/api/prompt/improve`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    if (!response.ok) throw new Error(`EcoLens API returned ${response.status}`);
+    return response.json();
+  }
+
+  async function processPromptBackend(query, options) {
+    const improvement = await improvePromptBackend(query, options);
+    if (options.isCurrent && !options.isCurrent()) {
+      return { kind: 'stale', improvement };
+    }
+    if (options.onImprovement) options.onImprovement(improvement);
+    if (!improvement.should_search) return { kind: 'prompt-only', improvement };
+
+    const search = await searchBackend(query, options);
+    return { kind: 'search', improvement, search };
+  }
+
   async function searchBackend(query, { fetchImpl, coordinator, backendUrl, sources = ['openverse', 'wikimedia'] }) {
     const selectedSources = [...new Set(sources)];
     const searchKey = JSON.stringify([query, selectedSources]);
@@ -131,9 +153,11 @@
     attributionText,
     createSearchCoordinator,
     estimateAvoidedImpact,
+    improvePromptBackend,
     inspectPrompt,
     licenseLabel,
     normalizeResults,
+    processPromptBackend,
     searchBackend,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

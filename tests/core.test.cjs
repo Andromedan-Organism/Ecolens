@@ -4,9 +4,11 @@ const {
   attributionText,
   createSearchCoordinator,
   estimateAvoidedImpact,
+  improvePromptBackend,
   inspectPrompt,
   licenseLabel,
   normalizeResults,
+  processPromptBackend,
   searchBackend,
 } = require('../core.js');
 
@@ -94,6 +96,109 @@ test('search sends the prompt to the configured EcoLens backend', async () => {
     sources: ['openverse', 'wikimedia'],
   });
   assert.equal(result.kind, 'results');
+});
+
+test('prompt improvement sends the prompt to the configured EcoLens backend', async () => {
+  let request;
+  const expected = {
+    intent: 'commonly_depicted',
+    template_id: 'photorealistic',
+    improved_prompt: 'Subject/request: a blue flower',
+    should_search: true,
+  };
+  const result = await improvePromptBackend('a blue flower', {
+    backendUrl: 'https://api.example.test/',
+    fetchImpl: async (url, options) => {
+      request = { url, options };
+      return { ok: true, json: async () => expected };
+    },
+  });
+
+  assert.equal(request.url, 'https://api.example.test/api/prompt/improve');
+  assert.equal(request.options.method, 'POST');
+  assert.deepEqual(JSON.parse(request.options.body), { prompt: 'a blue flower' });
+  assert.equal(result.should_search, true);
+});
+
+test('prompt improvement API errors are surfaced', async () => {
+  await assert.rejects(
+    improvePromptBackend('a blue flower', {
+      backendUrl: 'https://api.example.test',
+      fetchImpl: async () => ({ ok: false, status: 503 }),
+    }),
+    /503/,
+  );
+});
+
+test('personal/edit prompt improvement skips the source-search request', async () => {
+  const requests = [];
+  const response = await processPromptBackend('Edit this photo', {
+    coordinator: createSearchCoordinator(),
+    backendUrl: 'https://api.example.test',
+    fetchImpl: async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        json: async () => ({
+          intent: 'personal_edit',
+          template_id: 'edit_existing',
+          improved_prompt: 'Subject/request: Edit this photo',
+          should_search: false,
+        }),
+      };
+    },
+  });
+
+  assert.equal(response.kind, 'prompt-only');
+  assert.deepEqual(requests, ['https://api.example.test/api/prompt/improve']);
+});
+
+test('search-eligible prompts are improved before source search', async () => {
+  const requests = [];
+  const events = [];
+  const response = await processPromptBackend('A blue flower', {
+    coordinator: createSearchCoordinator(),
+    backendUrl: 'https://api.example.test',
+    fetchImpl: async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        json: async () => (
+          url.endsWith('/api/prompt/improve')
+            ? { intent: 'commonly_depicted', should_search: true }
+            : { results: [sample] }
+        ),
+      };
+    },
+    onImprovement: () => events.push('improved'),
+  });
+
+  assert.deepEqual(events, ['improved']);
+  assert.deepEqual(requests, [
+    'https://api.example.test/api/prompt/improve',
+    'https://api.example.test/api/search',
+  ]);
+  assert.equal(response.kind, 'search');
+  assert.equal(response.search.kind, 'results');
+});
+
+test('stale prompts do not start a source search', async () => {
+  const requests = [];
+  const response = await processPromptBackend('A blue flower', {
+    coordinator: createSearchCoordinator(),
+    backendUrl: 'https://api.example.test',
+    isCurrent: () => false,
+    fetchImpl: async (url) => {
+      requests.push(url);
+      return {
+        ok: true,
+        json: async () => ({ should_search: true }),
+      };
+    },
+  });
+
+  assert.equal(response.kind, 'stale');
+  assert.deepEqual(requests, ['https://api.example.test/api/prompt/improve']);
 });
 
 test('selected sources are sent to the backend and included in query identity', async () => {

@@ -1,6 +1,30 @@
+from enum import Enum
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+
+class PromptIntent(str, Enum):
+    PERSONAL_EDIT = "personal_edit"
+    COMMONLY_DEPICTED = "commonly_depicted"
+    NOVEL = "novel"
+
+
+class PromptRequest(BaseModel):
+    """Validated input for prompt classification and improvement."""
+
+    prompt: str = Field(min_length=1, max_length=300)
+
+
+class PromptImprovementResponse(BaseModel):
+    """Structured prompt suggestion and whether source search should run."""
+
+    original_prompt: str
+    intent: PromptIntent
+    template_id: str
+    template_label: str
+    improved_prompt: str
+    should_search: bool
 
 
 class SearchRequest(BaseModel):

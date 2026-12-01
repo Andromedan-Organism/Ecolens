@@ -2,14 +2,15 @@ import unittest
 
 import httpx
 
-from backend.app.main import app, get_search_service
-from backend.app.models import ImageResult
+from backend.app.main import app, get_prompt_improvement_service, get_search_service
+from backend.app.models import ImageResult, PromptIntent
 from backend.app.providers import (
     ImageSearchProvider,
     OpenverseImageSearchProvider,
     ProviderError,
     WikimediaCommonsImageSearchProvider,
 )
+from backend.app.prompting import PromptImprovementService
 from backend.app.services import ImageSearchService
 
 
@@ -215,6 +216,9 @@ class SearchApiTests(unittest.IsolatedAsyncioTestCase):
         app.dependency_overrides[get_search_service] = lambda: ImageSearchService(
             {"openverse": self.provider, "wikimedia": self.commons_provider}
         )
+        app.dependency_overrides[get_prompt_improvement_service] = (
+            lambda: PromptImprovementService()
+        )
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
@@ -256,6 +260,32 @@ class SearchApiTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(response.status_code, 422)
+
+    async def test_prompt_improvement_classifies_and_skips_search_for_edits(self) -> None:
+        response = await self.client.post(
+            "/api/prompt/improve",
+            json={"prompt": "Edit this photo to remove the background"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["intent"], PromptIntent.PERSONAL_EDIT.value)
+        self.assertEqual(payload["template_id"], "edit_existing")
+        self.assertFalse(payload["should_search"])
+        self.assertIn("Subject/request:", payload["improved_prompt"])
+
+    async def test_prompt_improvement_rejects_empty_and_overlong_prompts(self) -> None:
+        empty_response = await self.client.post(
+            "/api/prompt/improve",
+            json={"prompt": ""},
+        )
+        long_response = await self.client.post(
+            "/api/prompt/improve",
+            json={"prompt": "x" * 301},
+        )
+
+        self.assertEqual(empty_response.status_code, 422)
+        self.assertEqual(long_response.status_code, 422)
 
 
 if __name__ == "__main__":

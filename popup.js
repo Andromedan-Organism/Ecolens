@@ -3,6 +3,8 @@ const promptBox = $('prompt');
 const searchButton = $('search');
 const resultsContainer = $('results');
 const comparison = $('comparison');
+const promptImprovementPanel = $('prompt-improvement');
+const improvedPrompt = $('improved-prompt');
 const BACKEND_URL = 'https://ecolens-8mvu.onrender.com';
 const coordinator = EcoLensCore.createSearchCoordinator();
 const sourceInputs = [...document.querySelectorAll('input[name="source"]')];
@@ -15,6 +17,7 @@ let confirmedReuses = 0;
 let impactSaveQueue = Promise.resolve();
 let displayedResults = [];
 let selectedIds = new Set();
+let promptRequestId = 0;
 
 function updateImpactSummary() {
   const estimate = EcoLensCore.estimateAvoidedImpact(confirmedReuses);
@@ -34,6 +37,18 @@ function setStatus(message, state = '') {
   const status = $('status');
   status.textContent = message;
   status.dataset.state = state;
+}
+
+function renderPromptImprovement(improvement) {
+  const intentLabels = {
+    personal_edit: 'Personal/edit',
+    commonly_depicted: 'Commonly depicted',
+    novel: 'Novel',
+  };
+  $('prompt-classification').textContent =
+    `Intent: ${intentLabels[improvement.intent] || improvement.intent} · Template: ${improvement.template_label}`;
+  improvedPrompt.value = improvement.improved_prompt;
+  promptImprovementPanel.classList.remove('hidden');
 }
 
 function renderResults(results) {
@@ -284,34 +299,73 @@ function compareSelected() {
 async function runSearch() {
   const inspection = EcoLensCore.inspectPrompt(promptBox.value);
   if (!sourcePreferencesReady || !inspection.prompt || inspection.hasWarning) return;
+  const requestId = ++promptRequestId;
   searchButton.disabled = true;
-  const sourceLabels = selectedSources.map((source) => (
-    source === 'wikimedia' ? 'Wikimedia Commons' : 'Openverse'
-  ));
-  setStatus(`Searching ${sourceLabels.join(' and ')}…`, 'loading');
-  const outcome = await EcoLensCore.searchBackend(inspection.prompt, {
-    fetchImpl: fetch,
-    coordinator,
-    backendUrl: BACKEND_URL,
-    sources: selectedSources,
-  });
-  if (outcome.kind === 'stale') return;
-  if (outcome.kind === 'error') {
+  setStatus('Classifying prompt and preparing a template suggestion…', 'loading');
+  try {
+    const workflow = await EcoLensCore.processPromptBackend(inspection.prompt, {
+      fetchImpl: fetch,
+      coordinator,
+      backendUrl: BACKEND_URL,
+      sources: selectedSources,
+      isCurrent: () => requestId === promptRequestId,
+      onImprovement: (improvement) => {
+        renderPromptImprovement(improvement);
+        if (improvement.should_search) {
+          const sourceLabels = selectedSources.map((source) => (
+            source === 'wikimedia' ? 'Wikimedia Commons' : 'Openverse'
+          ));
+          setStatus(`Searching ${sourceLabels.join(' and ')}…`, 'loading');
+        }
+      },
+    });
+    if (requestId !== promptRequestId || workflow.kind === 'stale') return;
+
+    if (workflow.kind === 'prompt-only') {
+      renderResults([]);
+      setStatus(
+        'Personal/edit prompt detected. Image-source search was skipped. Copy the improved prompt for your image editor.',
+        'success',
+      );
+      return;
+    }
+
+    const outcome = workflow.search;
+    if (requestId !== promptRequestId || outcome.kind === 'stale') return;
+    if (outcome.kind === 'error') {
+      renderResults([]);
+      setStatus(`Search failed: ${outcome.message}. Try again.`, 'error');
+    } else if (outcome.kind === 'empty') {
+      renderResults([]);
+      setStatus(`No results found. Try a different description. ${outcome.warnings.join(' ')}`, 'empty');
+    } else {
+      renderResults(outcome.results);
+      const warning = outcome.warnings.length ? ` ${outcome.warnings.join(' ')}` : '';
+      setStatus(`${outcome.results.length} results. Review source and license details before reuse.${warning}`, outcome.warnings.length ? 'warning' : '');
+    }
+  } catch (error) {
+    if (requestId !== promptRequestId) return;
     renderResults([]);
-    setStatus(`Search failed: ${outcome.message}. Try again.`, 'error');
-  } else if (outcome.kind === 'empty') {
-    renderResults([]);
-    setStatus(`No results found. Try a different description. ${outcome.warnings.join(' ')}`, 'empty');
-  } else {
-    renderResults(outcome.results);
-    const warning = outcome.warnings.length ? ` ${outcome.warnings.join(' ')}` : '';
-    setStatus(`${outcome.results.length} results. Review source and license details before reuse.${warning}`, outcome.warnings.length ? 'warning' : '');
+    setStatus(`Prompt improvement failed: ${error.message}. Try again.`, 'error');
+  } finally {
+    if (requestId === promptRequestId) updatePrivacy();
   }
-  updatePrivacy();
 }
 
-promptBox.addEventListener('input', updatePrivacy);
+promptBox.addEventListener('input', () => {
+  promptRequestId += 1;
+  promptImprovementPanel.classList.add('hidden');
+  updatePrivacy();
+});
 searchButton.addEventListener('click', runSearch);
 sourceInputs.forEach((input) => input.addEventListener('change', saveSourcePreferences));
+$('copy-improved-prompt').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(improvedPrompt.value);
+    setStatus('Improved prompt copied.');
+  } catch {
+    setStatus('Could not access the clipboard. Select and copy the prompt text.', 'error');
+  }
+});
 updatePrivacy();
 loadSourcePreferences();

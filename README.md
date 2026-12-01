@@ -11,13 +11,13 @@ A Manifest V3 browser extension with a Python/FastAPI backend for finding openly
 1. Open the browser's extensions page and enable Developer mode.
 2. Choose **Load unpacked** and select this folder.
 3. Configure and deploy the backend using the steps below, then load the extension unpacked.
-4. Enter an image prompt, choose Openverse, Wikimedia Commons, or both, then select **Search selected sources**.
-5. Select two results to compare their appearance, dimensions (when provided), and license details.
-6. Open the source and license terms before reuse; copy the provided attribution when needed.
+4. Enter a prompt and select **Improve prompt / find images**. EcoLens classifies it with a rule-based heuristic and formats it with one of six prompt templates.
+5. Personal/edit prompts skip image-source search and show the improved prompt. Other prompts are searched on the selected Openverse and Wikimedia Commons sources.
+6. Select two results to compare their appearance, dimensions (when provided), and license details. Open source and license terms before reuse; copy the provided attribution when needed.
 
 ## Privacy
 
-Searching sends the entered prompt and selected source names to the EcoLens backend hosted on Render, which forwards the prompt to those sources. The backend does not persist prompts. Source preferences are stored locally by the browser extension. A small pattern-based check runs locally and may warn about a few common personal details. It is not a safety check: it can miss sensitive text or image context, and a clean result does not mean a prompt is safe to share.
+The entered prompt is sent to the EcoLens backend hosted on Render for rule-based classification and template formatting. Prompts classified as personal/edit are not forwarded to image sources; other prompts and selected source names are forwarded to those sources for search. This heuristic can misclassify prompts and is not a privacy or safety guarantee. The backend does not persist prompts. A small pattern-based check also runs locally and may warn about a few common personal details; it can miss sensitive text or image context, and a clean result does not mean a prompt is safe to share. Source preferences and reuse counts are stored locally by the browser extension.
 
 The impact panel counts only results the user explicitly marks as reused instead of generating. It estimates 2.907 Wh per marked reuse from the mean image-generation inference energy reported by [Luccioni et al. (ACM FAccT 2024)](https://arxiv.org/abs/2311.16863), then estimates about 0.87 g CO2e using the study's AWS us-west-2 grid intensity of 297.6 g CO2e/kWh. This gross research-based proxy does not subtract EcoLens search/network energy or embodied hardware impacts; it is not a measurement of EcoLens use or an individual user's actual avoided emissions. Results vary by model, hardware, image settings, and electricity mix. The reuse count is stored locally in the extension.
 
@@ -25,9 +25,12 @@ The extension requests access to the EcoLens API and browser local storage. It d
 
 ## Python backend and OOP design
 
+- See [OOPS.md](OOPS.md) for a fuller explanation of how the backend applies the four OOP principles.
 - `ImageSearchProvider` defines the abstract `search` contract (abstraction) in `backend/app/providers.py`.
 - `OpenverseImageSearchProvider` and `WikimediaCommonsImageSearchProvider` inherit that contract and implement it (inheritance).
 - `ImageSearchService` calls selected implementations through the shared interface, so it does not depend on a concrete provider (polymorphism).
+- `Prompt` and `IntentClassifier` model the prompt and classify it as personal/edit, commonly depicted, or novel using a small keyword heuristic.
+- `PromptTemplate` defines the prompt-formatting contract; six templates provide edit, photorealistic, illustration, logo/icon, diagram, and style-transfer structures. `PromptImprovementService` selects and applies a template.
 - Provider clients and the service's provider mapping use underscore-prefixed, internal-by-convention attributes; callers use their public methods. `ImageResult` is the validated, normalized metadata boundary (encapsulation).
 
 ### Deploy to Render
@@ -48,7 +51,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s backend\tests
 ```
 
-The focused tests cover local privacy warnings, API response handling, license and attribution details, duplicate or overlapping searches, provider behavior, source selection, partial source failures, and API validation.
+The focused tests cover prompt classification and templates, local privacy warnings, API response handling, license and attribution details, duplicate or overlapping searches, provider behavior, source selection, partial source failures, and API validation.
 
 ## User validation
 

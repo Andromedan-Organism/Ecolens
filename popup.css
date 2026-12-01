@@ -69,7 +69,13 @@ body {
 .header-art span { position: relative; border-right: 1px solid var(--blue); border-bottom: 1px solid var(--blue); }
 .header-art span:nth-child(2n) { border-right: 0; }
 .header-art span:nth-child(n + 3) { border-bottom: 0; }
-.geo-line { background: linear-gradient(45deg, transparent 49.2%, var(--green) 49.6%, var(--green) 50.4%, transparent 50.8%); }
+.geo-line::before {
+  position: absolute;
+  inset: 0;
+  background: var(--green);
+  clip-path: polygon(0 0, 1px 0, 100% calc(100% - 1px), 100% 100%);
+  content: "";
+}
 .geo-fill::after {
   position: absolute;
   inset: 0;
@@ -78,10 +84,19 @@ body {
   content: "";
 }
 .geo-dots { background: radial-gradient(var(--green) 1px, transparent 1.2px) 0 0 / 6px 6px; }
-.geo-cross {
-  background:
-    linear-gradient(45deg, transparent 49.2%, var(--blue) 49.6%, var(--blue) 50.4%, transparent 50.8%),
-    linear-gradient(-45deg, transparent 49.2%, var(--green) 49.6%, var(--green) 50.4%, transparent 50.8%);
+.geo-cross::before,
+.geo-cross::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.geo-cross::before {
+  background: var(--blue);
+  clip-path: polygon(0 0, 1px 0, 100% calc(100% - 1px), 100% 100%);
+}
+.geo-cross::after {
+  background: var(--green);
+  clip-path: polygon(0 100%, 1px 100%, 100% 1px, 100% 0);
 }
 
 .header-caption {
@@ -178,6 +193,14 @@ textarea:focus-visible { border-color: var(--blue); }
 .privacy, .disclosure { margin: 7px 0; color: var(--muted); font-size: 10px; line-height: 1.5; }
 .privacy.warning { padding: 7px; border-left: 2px solid #a34a3c; color: #8b332c; background: #fff3ef; }
 .disclosure { padding: 7px 8px; border-left: 2px solid var(--blue); background: #f0f6f7; }
+
+.prompt-improvement { margin-top: 11px; padding: 11px 12px; border: 1px solid var(--green); background: var(--white); }
+.prompt-improvement.hidden { display: none; }
+.prompt-improvement h2 { margin: 0; color: var(--green-dark); font-family: Georgia, "Times New Roman", serif; font-size: 17px; }
+.prompt-classification { margin: 5px 0 8px; color: var(--muted); font-size: 10px; line-height: 1.4; }
+.prompt-classification strong { color: var(--blue); }
+.prompt-improvement textarea { min-height: 116px; background: #fbfdfb; }
+.template-note { margin: 7px 0 0; color: var(--muted); font-size: 10px; line-height: 1.45; }
 
 .sources { display: grid; gap: 5px; margin: 9px 0 10px; padding: 7px 9px; border: 1px solid #b8d0c3; border-radius: 2px; }
 .sources legend { padding: 0 4px; color: var(--green-dark); font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 10px; font-weight: 700; }
