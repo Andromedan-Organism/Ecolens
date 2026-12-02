@@ -53,6 +53,26 @@ python -m venv .venv
 
 The focused tests cover prompt classification and templates, local privacy warnings, API response handling, license and attribution details, duplicate or overlapping searches, provider behavior, source selection, partial source failures, and API validation.
 
+## Optional local SigLIP 2 benchmark
+
+The optional benchmark compares EcoLens' source ordering with local SigLIP 2 reranking. It uses 50 generic prompts and up to 8 candidates per prompt. Search candidates are fetched from the configured EcoLens API; relevance labels are reviewed by a person before ranking metrics are calculated.
+
+Install the optional dependencies in the Python virtual environment:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-benchmark.txt
+```
+
+Collect candidates and open `benchmarks\siglip2\generated\review.html` in a browser. Rate every image as `0` (irrelevant), `1` (partially relevant), or `2` (clearly relevant), then download `labels.csv` into the same `generated` folder. Candidate search uses the deployed API by default; set `ECOLENS_API_BASE_URL` or pass `--base-url` to use another backend.
+
+Run the model locally after completing the labels:
+
+```powershell
+.\.venv\Scripts\python.exe benchmarks\siglip2\run.py --labels benchmarks\siglip2\generated\labels.csv --device cpu
+```
+
+The first run downloads the model from Hugging Face Hub and caches it on this machine; model inference does not use a hosted inference endpoint. The CPU option is intentionally explicit, and the model's first load includes the download if it is not already cached. The script writes rankings, timing details, image-load errors, and (when labels are supplied) Hit@5, MRR@5, and nDCG@5 under `benchmarks\siglip2\generated\`. Quality metrics compare baseline and SigLIP ordering over the same successfully loaded thumbnails; failed thumbnail loads are reported separately. Do not treat cosine similarity as a calibrated confidence score or interpret metrics as evidence of user benefit. Review labels first, and treat results as a small exploratory benchmark rather than a user study. Generated files and cached thumbnails are git-ignored.
+
 ## User validation
 
 No user study has been run yet. Test the extension with people who create images for real tasks. Ask them to find a suitable image, explain its license and attribution obligations in their own words, and decide whether they would use it instead of generating an image. Record task completion, time, license comprehension, image choice, and reasons for rejecting a result. Do not treat stated preference alone as evidence of avoided generation.
