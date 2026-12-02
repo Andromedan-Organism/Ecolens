@@ -12,8 +12,9 @@ depicted, or novel. It is not a machine-learning intent model and can
 misclassify ambiguous prompts.
 
 `PromptTemplate` defines the contract for filling composition, lighting,
-palette, style, and aspect-ratio slots. Six implementations format edit,
-photorealistic, illustration, logo/icon, diagram, and style-transfer prompts.
+palette, style, and aspect-ratio slots. Implementations format edit,
+photorealistic, digital-art, illustration, logo/icon, diagram, style-transfer,
+and unspecified-style prompts without assuming every request is photographic.
 `PromptImprovementService` selects a template and returns the formatted prompt.
 Personal/edit prompts are formatted but bypass the image-source search. The
 templates are deterministic; they do not call an LLM.
@@ -21,8 +22,9 @@ templates are deterministic; they do not call an LLM.
 ## Abstraction
 
 `ImageSearchProvider` in `backend/app/providers.py` is an abstract base class.
-Its abstract `search(query, limit)` method defines the operation every image
-provider must support without exposing the details of a particular API.
+Its abstract `search(query, limit, category=None)` method defines the operation
+every image provider supports; providers that support visual-style filtering can
+use the optional category without exposing their API details.
 `PromptTemplate` also abstracts how a template supplies its slots.
 `ImageSearchService` can therefore request image results without knowing how
 each provider makes its HTTP request or interprets a response.
@@ -34,7 +36,7 @@ each provider makes its HTTP request or interprets a response.
 implement its `search` contract. The
 Wikimedia provider also inherits from Python's `HTMLParser` through the private
 `_TextExtractor` helper, which extracts readable text from HTML-formatted
-metadata. The six prompt template classes inherit from `PromptTemplate` and
+metadata. The prompt template classes inherit from `PromptTemplate` and
 provide different slot guidance.
 
 ## Polymorphism
