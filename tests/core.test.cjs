@@ -88,6 +88,7 @@ test('normalized result preserves direct license details and attribution', () =>
   assert.equal(result.licenseVersion, '4.0');
   assert.equal(result.licenseUrl, sample.license_url);
   assert.equal(result.sourceUrl, sample.source_url);
+  assert.equal(result.imageUrl, sample.image_url);
   assert.equal(result.source, 'Openverse');
   assert.equal(attributionText(result), sample.attribution);
   assert.equal(licenseLabel(result), 'CC BY 4.0');
