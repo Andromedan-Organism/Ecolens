@@ -81,6 +81,34 @@ The first run downloads the model from Hugging Face Hub and caches it on this ma
 
 A license-aware local image-and-embedding index is a future-work option for semantic retrieval beyond the keyword indexes exposed by current providers. The current fallback is deterministic and bounded; it does not invent arbitrary subject synonyms or search provider catalogs that their APIs do not return.
 
+## Experimental prompt-refinement LSTM
+
+`benchmarks\prompt_refinement\train.py` is an isolated architecture smoke test; it does not replace or connect to the production prompt refiner. It uses a one-layer encoder-decoder LSTM with Bahdanau attention and a 4,096-token byte-level BPE tokenizer. Embeddings are learned from the experiment data. The default run trains on only 2,000 rows and prints held-out generations for manual inspection.
+
+The selected source, [Synthetic Text-to-Image Prompt Pairs](https://huggingface.co/datasets/synthdataq9x260918/synthetic-text-to-image-prompts-100k), is explicitly synthetic and licensed CC BY 4.0. Its `Aesthetic_Concept` → `Full_Prompt_String` fields are only a rough proxy for user prompt refinement; the dataset is formulaic and makes no quality claims. Manual review found repeated stock phrases such as “crisp material detail” and “polished commercial finish.” It also has only 10 distinct concepts across 100,000 rows: 8 in train, 1 in validation, and 1 in test. Therefore the held-out split cannot measure generalization to new prompt concepts. Treat results as an architecture smoke test, not evidence that the model improves real user prompts. The script removes the synthetic variant ID from targets but otherwise trains on the dataset's style-heavy wording. Retain the dataset attribution and license if redistributing derived artifacts.
+
+Install the optional dependencies and inspect a reproducible sample from the held-out test split:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-prompt-refinement.txt
+.\.venv\Scripts\python.exe benchmarks\prompt_refinement\train.py --audit-only --samples 20
+```
+
+Reproduce the two-epoch run below and refresh the embedded README plot:
+
+```powershell
+.\.venv\Scripts\python.exe benchmarks\prompt_refinement\train.py `
+  --train-limit 10000 --validation-limit 512 --epochs 2 `
+  --samples 3 --max-tokens 64 --vocabulary-size 2048 `
+  --batch-size 64 --write-readme-plot
+```
+
+The run writes epoch metrics to `benchmarks\prompt_refinement\generated\loss-history.json` and a PNG curve beside it. `--write-readme-plot` also updates the tracked SVG shown here. Model/tokenizer outputs remain git-ignored. Do not treat lower token loss as proof of faithful prompt refinement.
+
+![Training and validation loss for the two-epoch LSTM smoke test](./benchmarks/prompt_refinement/loss_curve.svg)
+
+In this CPU run, training loss fell from 2.96 to 0.78, while validation loss only moved from 3.47 to 3.13. Held-out generations repeatedly substituted an unrelated concept (“editorial botanical portrait”) for the input (“high-fashion studio portrait”). The plot visualizes this run's fit gap; it does not establish that classical ML approaches are inherently unsuitable. Here, the tiny concept variety and formulaic targets are major limitations, and the model is not suitable for EcoLens.
+
 ## User validation
 
 No user study has been run yet. Test the extension with people who create images for real tasks. Ask them to find a suitable image, explain its license and attribution obligations in their own words, and decide whether they would use it instead of generating an image. Record task completion, time, license comprehension, image choice, and reasons for rejecting a result. Do not treat stated preference alone as evidence of avoided generation.

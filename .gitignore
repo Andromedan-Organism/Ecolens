@@ -2,3 +2,4 @@
 __pycache__/
 *.py[cod]
 benchmarks/siglip2/generated/
+benchmarks/prompt_refinement/generated/
