@@ -254,6 +254,51 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(ranked[0].id, "penguin")
 
+    def test_merge_reserves_a_result_for_each_selected_source(self) -> None:
+        results = [
+            ImageResult(
+                id=f"openverse:{index}",
+                title=f"Openverse image {index}",
+                thumbnail=f"https://images.example/{index}.jpg",
+                source_url=f"https://openverse.example/{index}",
+                image_url=f"https://images.example/{index}.jpg",
+                creator="Creator",
+                license="cc0",
+                license_version="",
+                license_url="",
+                attribution="Image",
+                source="Openverse",
+                width=None,
+                height=None,
+            )
+            for index in range(12)
+        ]
+        results.append(
+            ImageResult(
+                id="cleveland:temple",
+                title="Vector",
+                thumbnail="https://images.example/temple.jpg",
+                source_url="https://clevelandart.org/art/1",
+                image_url="https://images.example/temple.jpg",
+                creator="Creator",
+                license="cc0",
+                license_version="",
+                license_url="https://creativecommons.org/publicdomain/zero/1.0/",
+                attribution="Vector",
+                source="Cleveland Museum of Art",
+                width=None,
+                height=None,
+            )
+        )
+
+        ranked = ImageSearchService._merge_results(
+            [results],
+            source_order=["Openverse", "Cleveland Museum of Art"],
+        )
+
+        self.assertEqual(len(ranked), 12)
+        self.assertIn("Cleveland Museum of Art", {result.source for result in ranked})
+
     async def test_service_rejects_empty_or_overlong_queries(self) -> None:
         service = ImageSearchService({"openverse": StubProvider()})
 

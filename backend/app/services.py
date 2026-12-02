@@ -270,7 +270,11 @@ class ImageSearchService:
         if not successful_sources:
             raise ProviderError("All selected image sources are temporarily unavailable")
 
-        results = self._merge_results(results_by_query, _content_terms(search_queries[0]))
+        results = self._merge_results(
+            results_by_query,
+            _content_terms(search_queries[0]),
+            [self._source_label(source) for source in selected_sources],
+        )
         warnings = [
             (
                 f"Some {self._source_label(source)} query variants failed; results may be incomplete."
@@ -296,6 +300,7 @@ class ImageSearchService:
         cls,
         result_sets: list[list[ImageResult]],
         subject_terms: list[str] | None = None,
+        source_order: list[str] | None = None,
     ) -> list[ImageResult]:
         ranked: dict[str, tuple[float, int, ImageResult, float]] = {}
         subject_terms = subject_terms or []
@@ -340,13 +345,29 @@ class ImageSearchService:
                     ranked[key] = (rank_score, sequence, result, relevance_score)
                     sequence += 1
 
-        return [
-            result
-            for _, _, result, _ in sorted(
-                ranked.values(),
-                key=lambda entry: (-(entry[0] + entry[3]), entry[1]),
-            )[: cls._MAX_RESULTS]
+        ordered = sorted(
+            ranked.items(),
+            key=lambda item: (-(item[1][0] + item[1][3]), item[1][1]),
+        )
+        reserved: list[tuple[str, tuple[float, int, ImageResult, float]]] = []
+        reserved_keys: set[str] = set()
+        for source in source_order or []:
+            candidate = next(
+                (
+                    (key, entry)
+                    for key, entry in ordered
+                    if key not in reserved_keys and entry[2].source == source
+                ),
+                None,
+            )
+            if candidate:
+                reserved.append(candidate)
+                reserved_keys.add(candidate[0])
+
+        balanced = reserved + [
+            item for item in ordered if item[0] not in reserved_keys
         ]
+        return [entry[2] for _, entry in balanced[: cls._MAX_RESULTS]]
 
     @staticmethod
     def _source_label(source: str) -> str:
