@@ -13,9 +13,11 @@ A Manifest V3 browser extension with a Python/FastAPI backend for finding openly
 3. Configure and deploy the backend using the steps below.
 4. Enter a prompt and select **Improve prompt / find images**. EcoLens classifies it with a rule-based heuristic and formats it with a style-aware template.
 5. Personal/edit prompts skip image-source search and show the improved prompt. Other prompts are searched across the selected Openverse, Wikimedia Commons, and Cleveland Museum of Art sources.
-6. Select two results to compare their appearance, dimensions (when provided), and license details. Open source and license terms before reuse; copy the provided attribution when needed.
+6. Select **Preview** on a result to inspect the full image without leaving the side panel. Select two results to compare their appearance, dimensions (when provided), and license details. Open source and license terms before reuse; copy the provided attribution when needed.
 
 The side panel can be resized and moved to either side using the browser's side-panel controls. Closing and reopening EcoLens in the same browser session restores the current prompt, results, and comparison; session state is cleared when the browser session ends.
+
+EcoLens bundles Space Grotesk for interface text and Fraunces for display headings. Both fonts are served locally under the SIL Open Font License, so the extension does not request fonts from an external service.
 
 ## Privacy
 
