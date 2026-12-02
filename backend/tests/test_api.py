@@ -15,6 +15,7 @@ from backend.app.prompting import PromptImprovementService
 from backend.app.services import (
     ImageSearchService,
     build_search_queries,
+    decompose_prompt,
     openverse_category_for_prompt,
 )
 
@@ -77,11 +78,40 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
             [
                 "indian temple architecture",
                 "indian temple",
-                "indian temple architecture classical medieval ages clear blue sky",
+                "indian temple architecture classical medieval ages clear blue sky background",
                 "need an image showing classical indian temple architecture of the "
                 "medieval ages, the temple should have a clear blue sky as the background",
             ],
         )
+
+    def test_prompt_facets_generate_independent_search_queries(self) -> None:
+        prompt = (
+            "little penguins playing on snow in antarctica digital art "
+            "with white background"
+        )
+        facets = decompose_prompt(prompt)
+
+        self.assertEqual(facets.subject, "little penguins")
+        self.assertEqual(facets.action, "playing")
+        self.assertEqual(facets.setting, "snow antarctica")
+        self.assertEqual(facets.style, "digital art")
+        self.assertEqual(facets.background, "white background")
+        self.assertEqual(
+            build_search_queries(prompt),
+            [
+                "little penguins",
+                "little penguins playing",
+                "penguins snow antarctica",
+                "little penguins digital art",
+                "little penguins white background",
+                prompt,
+            ],
+        )
+        watercolor_facets = decompose_prompt(
+            "a watercolor painting of a fox in a garden"
+        )
+        self.assertEqual(watercolor_facets.subject, "fox")
+        self.assertEqual(watercolor_facets.setting, "garden")
 
     def test_explicit_visual_styles_select_openverse_categories(self) -> None:
         self.assertEqual(
@@ -95,6 +125,10 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             openverse_category_for_prompt("a photorealistic temple photograph"),
             "photograph",
+        )
+        self.assertEqual(
+            openverse_category_for_prompt("little penguins in digital art"),
+            "illustration",
         )
         self.assertIsNone(openverse_category_for_prompt("an Indian temple at sunrise"))
 
@@ -171,6 +205,54 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.assertEqual(ranked[0].id, "temple")
+
+    def test_merge_prefers_full_plural_subject_match_over_partial_matches(self) -> None:
+        unrelated = ImageResult(
+            id="hockey",
+            title="Detroit Penguins hockey",
+            thumbnail="https://images.example/hockey.jpg",
+            source_url="https://images.example/hockey",
+            image_url="https://images.example/hockey.jpg",
+            creator="Creator",
+            license="cc0",
+            license_version="",
+            license_url="",
+            attribution="Hockey",
+            width=None,
+            height=None,
+        )
+        penguin = ImageResult(
+            id="penguin",
+            title="Little Blue Penguin",
+            thumbnail="https://images.example/penguin.jpg",
+            source_url="https://images.example/penguin",
+            image_url="https://images.example/penguin.jpg",
+            creator="Creator",
+            license="cc0",
+            license_version="",
+            license_url="",
+            attribution="Little Blue Penguin",
+            width=None,
+            height=None,
+        )
+
+        partial_results = [
+            unrelated.model_copy(
+                update={
+                    "id": f"hockey-{index}",
+                    "source_url": f"https://images.example/hockey-{index}",
+                    "image_url": f"https://images.example/hockey-{index}.jpg",
+                    "thumbnail": f"https://images.example/hockey-{index}.jpg",
+                }
+            )
+            for index in range(4)
+        ]
+        ranked = ImageSearchService._merge_results(
+            [partial_results, [penguin]],
+            ["little", "penguins"],
+        )
+
+        self.assertEqual(ranked[0].id, "penguin")
 
     async def test_service_rejects_empty_or_overlong_queries(self) -> None:
         service = ImageSearchService({"openverse": StubProvider()})
