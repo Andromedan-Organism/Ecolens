@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Mapping
+from dataclasses import dataclass
 import re
 from urllib.parse import urlsplit, urlunsplit
 
@@ -8,7 +9,7 @@ from backend.app.providers import ImageSearchProvider, ProviderError
 
 
 _QUERY_STOP_WORDS = {
-    "a", "an", "and", "are", "as", "at", "background", "be", "but", "by",
+    "a", "an", "and", "are", "as", "at", "be", "but", "by",
     "can", "could", "create", "depict", "depicting", "draw", "drawing",
     "find", "for", "from", "generate", "have", "has", "in", "image",
     "include", "it", "its", "make", "me", "must", "need", "of", "on",
@@ -20,6 +21,7 @@ _ERA_TERMS = {
     "age", "ages", "ancient", "classical", "early", "era", "historic",
     "historical", "late", "medieval", "modern", "period",
 }
+_SUBJECT_MODIFIERS = {"baby", "juvenile", "little", "small", "tiny", "young"}
 _QUERY_TOKEN = re.compile(r"[^\W_]+(?:['’][^\W_]+)?", re.UNICODE)
 _REQUEST_PREFIX = re.compile(
     r"^(?:(?:please|i)\s+)*(?:(?:need|want|looking for|find me|show me)\s+)?"
@@ -27,9 +29,33 @@ _REQUEST_PREFIX = re.compile(
     r"graphic|artwork)\s+(?:(?:showing|depicting|of)\s+)?",
     re.IGNORECASE,
 )
+_VISUAL_STYLE_TERMS = re.compile(
+    r"\b(?:digital artwork|digital art|digital illustration|digital painting|"
+    r"pixel art|photorealistic|photographic|photograph|photo|watercolor|"
+    r"oil painting|painting|illustration|illustrated|cartoon|sketch|vector|"
+    r"clipart|fine art|comic|drawing|logo|icon|infographic|diagram)\b",
+    re.IGNORECASE,
+)
+_BACKGROUND_TERMS = re.compile(
+    r"\b(?:plain|solid|clean|blank|white|black|transparent|colored|"
+    r"colourful|colorful|light|dark)\s+background\b",
+    re.IGNORECASE,
+)
+_ACTION_TERM = re.compile(
+    r"\b(?:playing|running|walking|jumping|swimming|flying|sitting|standing|"
+    r"climbing|dancing|sleeping|eating|fighting|chasing|hunting|sliding|"
+    r"skating|building|gathering|roosting|diving|feeding|interacting|"
+    r"celebrating|riding|looking|watching|waving)\b",
+    re.IGNORECASE,
+)
+_SETTING_MARKER = re.compile(
+    r"\b(?:in|at|on|under|near|beside|by|inside|outside|over|beneath|above|behind)\b",
+    re.IGNORECASE,
+)
 _ILLUSTRATION_TERMS = re.compile(
     r"\b(?:illustration|illustrated|cartoon|sketch|vector|clipart|"
-    r"diagram|infographic|icon|logo|comic)\b",
+    r"diagram|infographic|icon|logo|comic|digital art(?:work)?|"
+    r"digital illustration|digital painting|pixel art)\b",
     re.IGNORECASE,
 )
 _ARTWORK_TERMS = re.compile(
@@ -42,25 +68,116 @@ _PHOTOGRAPH_TERMS = re.compile(
 )
 
 
-def build_search_queries(query: str) -> list[str]:
-    """Create concise and broad catalog queries without discarding the user's wording."""
+@dataclass(frozen=True)
+class PromptFacets:
+    subject: str
+    action: str = ""
+    setting: str = ""
+    style: str = ""
+    background: str = ""
+
+
+def decompose_prompt(query: str) -> PromptFacets:
+    """Extract searchable subject, action, setting, style, and background facets."""
     normalized = " ".join(query.split())
-    clauses = [clause.strip() for clause in re.split(r"[,;.!?]+", normalized) if clause.strip()]
-    subject = _REQUEST_PREFIX.sub("", clauses[0]) if clauses else normalized
-    subject_terms = _content_terms(subject)
+    cleaned = _REQUEST_PREFIX.sub("", normalized)
+    style_matches = list(_VISUAL_STYLE_TERMS.finditer(cleaned))
+    background_matches = list(_BACKGROUND_TERMS.finditer(cleaned))
+    aspect_matches = sorted(
+        [*style_matches, *background_matches],
+        key=lambda match: match.start(),
+        reverse=True,
+    )
+    without_aspects = cleaned
+    for match in aspect_matches:
+        without_aspects = (
+            without_aspects[:match.start()] + without_aspects[match.end():]
+        )
+    without_aspects = " ".join(without_aspects.split())
+
+    action_match = _ACTION_TERM.search(without_aspects)
+    if action_match:
+        subject_text = without_aspects[:action_match.start()]
+        setting_text = without_aspects[action_match.end():]
+        subject_terms = _content_terms(subject_text)
+        setting_terms = _content_terms(setting_text)
+        action = action_match.group(0).lower()
+    else:
+        setting_match = _SETTING_MARKER.search(without_aspects)
+        if setting_match:
+            subject_text = without_aspects[:setting_match.start()]
+            setting_text = without_aspects[setting_match.end():]
+            subject_terms = _content_terms(subject_text)
+            setting_terms = _content_terms(setting_text)
+        else:
+            clauses = [
+                clause.strip()
+                for clause in re.split(r"[,;.!?]+", without_aspects)
+                if clause.strip()
+            ]
+            subject_terms = _content_terms(
+                clauses[0] if clauses else without_aspects
+            )
+            setting_terms = []
+        action = ""
+
     focused_terms = [term for term in subject_terms if term not in _ERA_TERMS]
     if not focused_terms:
         focused_terms = subject_terms
-    all_terms = _content_terms(normalized)
-    if not focused_terms:
-        focused_terms = all_terms
+    return PromptFacets(
+        subject=" ".join(focused_terms),
+        action=action,
+        setting=" ".join(setting_terms),
+        style=" ".join(
+            dict.fromkeys(match.group(0).lower() for match in style_matches)
+        ),
+        background=" ".join(
+            dict.fromkeys(match.group(0).lower() for match in background_matches)
+        ),
+    )
 
-    queries = [" ".join(focused_terms)]
-    if "temple" in focused_terms and "architecture" in focused_terms:
-        queries.append(" ".join(term for term in focused_terms if term != "architecture"))
-    queries.append(" ".join(dict.fromkeys([*focused_terms, *all_terms])))
-    if len(normalized) > 60:
-        queries.append(normalized)
+
+def build_search_queries(query: str) -> list[str]:
+    """Search focused prompt facets as well as a broad version of the wording."""
+    normalized = " ".join(query.split())
+    facets = decompose_prompt(normalized)
+    subject_terms = _content_terms(facets.subject)
+    if not subject_terms:
+        return [normalized]
+
+    queries = [facets.subject]
+    if facets.action or facets.setting or facets.style or facets.background:
+        if facets.action:
+            queries.append(
+                " ".join(
+                    (facets.subject, facets.action)
+                )
+            )
+        if facets.setting:
+            setting_subject = " ".join(
+                term
+                for term in subject_terms
+                if term not in _SUBJECT_MODIFIERS
+            ) or facets.subject
+            queries.append(" ".join((setting_subject, facets.setting)))
+        if facets.style:
+            queries.append(" ".join((facets.subject, facets.style)))
+        if facets.background:
+            queries.append(" ".join((facets.subject, facets.background)))
+        if len(normalized) > 60:
+            queries.append(normalized)
+    else:
+        focused_terms = [
+            term for term in subject_terms if term not in _ERA_TERMS
+        ] or subject_terms
+        if "temple" in focused_terms and "architecture" in focused_terms:
+            queries.append(
+                " ".join(term for term in focused_terms if term != "architecture")
+            )
+        all_terms = _content_terms(normalized)
+        queries.append(" ".join(dict.fromkeys([*focused_terms, *all_terms])))
+        if len(normalized) > 60:
+            queries.append(normalized)
     return list(dict.fromkeys(query for query in queries if query)) or [normalized]
 
 
@@ -72,6 +189,14 @@ def _content_terms(text: str) -> list[str]:
             if token.lower() not in _QUERY_STOP_WORDS and len(token) > 1
         )
     )
+
+
+def _singularize_term(term: str) -> str:
+    if len(term) > 4 and term.endswith("ies"):
+        return f"{term[:-3]}y"
+    if len(term) > 3 and term.endswith("s") and not term.endswith(("ss", "us", "is")):
+        return term[:-1]
+    return term
 
 
 def openverse_category_for_prompt(prompt: str) -> str | None:
@@ -172,7 +297,7 @@ class ImageSearchService:
         result_sets: list[list[ImageResult]],
         subject_terms: list[str] | None = None,
     ) -> list[ImageResult]:
-        ranked: dict[str, tuple[float, int, ImageResult]] = {}
+        ranked: dict[str, tuple[float, int, ImageResult, float]] = {}
         subject_terms = subject_terms or []
         sequence = 0
         for result_set in result_sets:
@@ -187,25 +312,39 @@ class ImageSearchService:
                         "",
                     )
                 )
-                title_terms = set(_content_terms(result.title))
+                title_terms = {
+                    _singularize_term(term) for term in _content_terms(result.title)
+                }
+                matching_subject_terms = {
+                    _singularize_term(term) for term in subject_terms
+                }
                 coverage = (
-                    len(title_terms.intersection(subject_terms)) / len(subject_terms)
+                    len(title_terms.intersection(matching_subject_terms))
+                    / len(matching_subject_terms)
                     if subject_terms
                     else 0.0
                 )
-                score = 1 / (60 + rank) + 0.03 * coverage
+                rank_score = 1 / (60 + rank)
+                if 0 < coverage < 1:
+                    rank_score *= 0.2
+                relevance_score = 0.15 * coverage * coverage
                 if key in ranked:
-                    old_score, first_seen, existing_result = ranked[key]
-                    ranked[key] = (old_score + score, first_seen, existing_result)
+                    old_score, first_seen, existing_result, old_relevance = ranked[key]
+                    ranked[key] = (
+                        old_score + rank_score,
+                        first_seen,
+                        existing_result,
+                        max(old_relevance, relevance_score),
+                    )
                 else:
-                    ranked[key] = (score, sequence, result)
+                    ranked[key] = (rank_score, sequence, result, relevance_score)
                     sequence += 1
 
         return [
             result
-            for _, _, result in sorted(
+            for _, _, result, _ in sorted(
                 ranked.values(),
-                key=lambda entry: (-entry[0], entry[1]),
+                key=lambda entry: (-(entry[0] + entry[3]), entry[1]),
             )[: cls._MAX_RESULTS]
         ]
 

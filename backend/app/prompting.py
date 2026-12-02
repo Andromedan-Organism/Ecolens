@@ -21,7 +21,7 @@ class IntentClassifier:
     )
     _COMMON_SUBJECT = re.compile(
         r"\b(?:cats?|dogs?|birds?|flowers?|trees?|mountains?|beaches?|"
-        r"forests?|cities?|sunsets?|portraits?|cars?|houses?|food)\b",
+        r"forests?|cities?|sunsets?|portraits?|cars?|houses?|food|penguins?)\b",
         re.IGNORECASE,
     )
 
@@ -83,6 +83,20 @@ class PhotorealisticPromptTemplate(PromptTemplate):
         }
 
 
+class DigitalArtPromptTemplate(PromptTemplate):
+    template_id = "digital_art"
+    label = "Digital art"
+
+    def slots(self) -> dict[str, str]:
+        return {
+            "composition": "Make the main subject and its interaction easy to read.",
+            "lighting": "Use lighting that supports the requested setting and mood.",
+            "palette": "Honor specified colors and keep the subject distinct from the background.",
+            "style": "Digital art; preserve the requested visual medium and do not default to photography.",
+            "aspect_ratio": "Use the requested ratio, or choose framing that suits the composition.",
+        }
+
+
 class IllustrationPromptTemplate(PromptTemplate):
     template_id = "illustration"
     label = "Illustration"
@@ -139,6 +153,20 @@ class StyleTransferPromptTemplate(PromptTemplate):
         }
 
 
+class StyleAwarePromptTemplate(PromptTemplate):
+    template_id = "style_aware"
+    label = "Style-aware"
+
+    def slots(self) -> dict[str, str]:
+        return {
+            "composition": "Keep the main subject clear and arrange requested scene details coherently.",
+            "lighting": "Use lighting suited to the setting and mood.",
+            "palette": "Honor requested colors and preserve any specified background.",
+            "style": "Use the visual medium requested; otherwise choose a fitting cohesive style, not an assumed photograph.",
+            "aspect_ratio": "Use the requested ratio, or choose framing that suits the composition.",
+        }
+
+
 class PromptImprovementService:
     """Classify a prompt, select a template, and fill its structured slots."""
 
@@ -147,10 +175,12 @@ class PromptImprovementService:
         self._templates: dict[str, PromptTemplate] = {
             "edit": EditPromptTemplate(),
             "photorealistic": PhotorealisticPromptTemplate(),
+            "digital_art": DigitalArtPromptTemplate(),
             "illustration": IllustrationPromptTemplate(),
             "logo_icon": LogoPromptTemplate(),
             "diagram": DiagramPromptTemplate(),
             "style_transfer": StyleTransferPromptTemplate(),
+            "style_aware": StyleAwarePromptTemplate(),
         }
 
     def improve(self, text: str) -> PromptImprovementResponse:
@@ -186,10 +216,23 @@ class PromptImprovementService:
         ):
             return self._templates["style_transfer"]
         if re.search(
+            r"\b(?:digital artwork|digital art|digital illustration|"
+            r"digital painting)\b",
+            prompt.text,
+            re.IGNORECASE,
+        ):
+            return self._templates["digital_art"]
+        if re.search(
             r"\b(?:illustration|illustrated|cartoon|sketch|watercolor|"
-            r"painting|drawing|comic)\b",
+            r"painting|drawing|comic|vector|clipart|pixel art)\b",
             prompt.text,
             re.IGNORECASE,
         ):
             return self._templates["illustration"]
-        return self._templates["photorealistic"]
+        if re.search(
+            r"\b(?:photorealistic|photographic|photograph|photo)\b",
+            prompt.text,
+            re.IGNORECASE,
+        ):
+            return self._templates["photorealistic"]
+        return self._templates["style_aware"]
