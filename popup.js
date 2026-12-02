@@ -116,7 +116,7 @@ function renderPromptImprovement(improvement) {
     novel: 'Novel',
   };
   $('prompt-classification').textContent =
-    `Intent: ${intentLabels[improvement.intent] || improvement.intent} · Template: ${improvement.template_label}`;
+    `Intent: ${intentLabels[improvement.intent] || improvement.intent} · Rewrite: ${improvement.template_label}`;
   improvedPrompt.value = improvement.improved_prompt;
   promptImprovementPanel.classList.remove('hidden');
   schedulePanelStateSave();
@@ -499,7 +499,7 @@ async function runSearch() {
   const requestId = ++promptRequestId;
   searchInProgress = true;
   setLoading(true);
-  setStatus('Classifying prompt and preparing a template suggestion…', 'loading');
+  setStatus('Refining the prompt and preparing image search…', 'loading');
   try {
     const workflow = await EcoLensCore.processPromptBackend(inspection.prompt, {
       fetchImpl: fetch,

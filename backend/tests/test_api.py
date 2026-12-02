@@ -700,7 +700,10 @@ class SearchApiTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload["intent"], PromptIntent.PERSONAL_EDIT.value)
         self.assertEqual(payload["template_id"], "edit_existing")
         self.assertFalse(payload["should_search"])
-        self.assertIn("Subject/request:", payload["improved_prompt"])
+        self.assertEqual(
+            payload["improved_prompt"],
+            "Edit this photo to remove the background.",
+        )
 
     async def test_prompt_improvement_rejects_empty_and_overlong_prompts(self) -> None:
         empty_response = await self.client.post(

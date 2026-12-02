@@ -38,137 +38,182 @@ class PromptTemplate(ABC):
     label: str
 
     @abstractmethod
-    def slots(self) -> dict[str, str]:
-        """Return the template-specific guidance for each prompt slot."""
-
     def apply(self, prompt: Prompt) -> str:
-        slots = self.slots()
-        return "\n".join(
-            (
-                f"Subject/request: {prompt.text}",
-                f"Composition: {slots['composition']}",
-                f"Lighting: {slots['lighting']}",
-                f"Palette: {slots['palette']}",
-                f"Style: {slots['style']}",
-                f"Aspect ratio: {slots['aspect_ratio']}",
-            )
-        )
+        """Rewrite a prompt as a concise, task-specific instruction."""
 
 
 class EditPromptTemplate(PromptTemplate):
     template_id = "edit_existing"
     label = "Edit existing image"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Preserve the original unless the request asks for a change.",
-            "lighting": "Preserve the original lighting unless asked otherwise.",
-            "palette": "Preserve the original colors unless asked otherwise.",
-            "style": "Preserve the original visual style.",
-            "aspect_ratio": "Preserve the original image dimensions.",
-        }
+    def apply(self, prompt: Prompt) -> str:
+        return _complete_sentence(prompt.text)
 
 
 class PhotorealisticPromptTemplate(PromptTemplate):
     template_id = "photorealistic"
     label = "Photorealistic"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Use a clear focal subject and scene-appropriate framing.",
-            "lighting": "Use lighting appropriate to the scene.",
-            "palette": "Use a cohesive palette suited to the scene.",
-            "style": "Photorealistic.",
-            "aspect_ratio": "Use the requested ratio, or square (1:1) if none is given.",
-        }
+    _PREFIX = re.compile(
+        r"^\s*(?P<article>a|an|the)\s+"
+        r"(?:photorealistic|photographic|photo|photograph)\s+"
+        r"(?:(?:image|picture|photo|photograph)\s+)?(?:of\s+)?"
+        r"(?P<subject>.+)$",
+        re.IGNORECASE,
+    )
+
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        match = self._PREFIX.match(prompt.text)
+        if match:
+            subject = match.group("subject").strip()
+            has_determiner = re.match(
+                r"^(?:a|an|the|this|these|those|my|our)\b",
+                subject,
+                re.IGNORECASE,
+            )
+            if not has_determiner:
+                article = match.group("article").lower()
+                if article in {"a", "an"}:
+                    article = "an" if subject[0].lower() in "aeiou" else "a"
+                subject = f"{article} {subject}"
+            return _complete_sentence(f"Create a photorealistic image of {subject}")
+        return _create_image(prompt.text)
 
 
 class DigitalArtPromptTemplate(PromptTemplate):
     template_id = "digital_art"
     label = "Digital art"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Make the main subject and its interaction easy to read.",
-            "lighting": "Use lighting that supports the requested setting and mood.",
-            "palette": "Honor specified colors and keep the subject distinct from the background.",
-            "style": "Digital art; preserve the requested visual medium and do not default to photography.",
-            "aspect_ratio": "Use the requested ratio, or choose framing that suits the composition.",
-        }
+    _SUFFIX = re.compile(
+        r"^(?P<subject>.+?)\s+(?:in\s+)?digital\s+"
+        r"(?:art|artwork|illustration|painting)(?P<details>\s+.*)?$",
+        re.IGNORECASE,
+    )
+
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        match = self._SUFFIX.match(prompt.text.strip())
+        if match:
+            subject = match.group("subject").strip()
+            details = (match.group("details") or "").strip()
+            description = f"Create a digital artwork depicting {subject}"
+            if details:
+                description += f", {details}"
+            return _complete_sentence(description)
+        return _create_image(prompt.text)
 
 
 class IllustrationPromptTemplate(PromptTemplate):
     template_id = "illustration"
     label = "Illustration"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Keep the subject clear and visually distinct.",
-            "lighting": "Use lighting that supports the scene's mood.",
-            "palette": "Use a cohesive illustrative palette.",
-            "style": "Illustration.",
-            "aspect_ratio": "Use the requested ratio, or square (1:1) if none is given.",
-        }
+    _WATERCOLOR = re.compile(
+        r"^\s*(?:a|an|the)\s+watercolou?r\s+"
+        r"(?:(?:painting|illustration|drawing)\s+)?of\s+",
+        re.IGNORECASE,
+    )
+
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        subject = self._WATERCOLOR.sub("", prompt.text).strip()
+        if subject != prompt.text:
+            return _complete_sentence(f"Create a watercolor illustration of {subject}")
+        return _create_image(prompt.text)
 
 
 class LogoPromptTemplate(PromptTemplate):
     template_id = "logo_icon"
     label = "Logo or icon"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Use a simple, legible silhouette and uncluttered layout.",
-            "lighting": "Use flat, even lighting.",
-            "palette": "Use a limited, cohesive palette.",
-            "style": "Clean logo or icon design.",
-            "aspect_ratio": "Use a square (1:1) canvas unless specified otherwise.",
-        }
+    _LOGO_FOR = re.compile(r"^\s*(?:a|an|the)\s+(?:logo|icon)\s+for\s+", re.IGNORECASE)
+
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        subject = self._LOGO_FOR.sub("", prompt.text).strip()
+        if subject != prompt.text:
+            return _complete_sentence(
+                f"Design a logo for {subject}. Keep it simple, recognizable, "
+                "and legible at small sizes"
+            )
+        return _create_image(prompt.text)
 
 
 class DiagramPromptTemplate(PromptTemplate):
     template_id = "diagram"
     label = "Diagram"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Arrange elements logically with clear visual hierarchy.",
-            "lighting": "Use flat, even lighting.",
-            "palette": "Use a restrained palette with readable contrast.",
-            "style": "Clear, legible diagram.",
-            "aspect_ratio": "Use a landscape layout unless specified otherwise.",
-        }
+    _DIAGRAM_OF = re.compile(
+        r"^\s*(?:a|an|the)\s+(?:diagram|chart|flowchart)\s+of\s+",
+        re.IGNORECASE,
+    )
+
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        subject = self._DIAGRAM_OF.sub("", prompt.text).strip()
+        if subject != prompt.text:
+            return _complete_sentence(
+                f"Create a diagram showing {subject}. Organize the information "
+                "clearly and use concise, legible labels"
+            )
+        return _create_image(prompt.text)
 
 
 class StyleTransferPromptTemplate(PromptTemplate):
     template_id = "style_transfer"
     label = "Style transfer"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Preserve the requested subject and composition.",
-            "lighting": "Use lighting consistent with the requested style.",
-            "palette": "Use a palette consistent with the requested style.",
-            "style": "Apply the visual style described in the request.",
-            "aspect_ratio": "Use the requested ratio, or preserve the source ratio.",
-        }
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        return _create_image(prompt.text)
 
 
 class StyleAwarePromptTemplate(PromptTemplate):
     template_id = "style_aware"
     label = "Style-aware"
 
-    def slots(self) -> dict[str, str]:
-        return {
-            "composition": "Keep the main subject clear and arrange requested scene details coherently.",
-            "lighting": "Use lighting suited to the setting and mood.",
-            "palette": "Honor requested colors and preserve any specified background.",
-            "style": "Use the visual medium requested; otherwise choose a fitting cohesive style, not an assumed photograph.",
-            "aspect_ratio": "Use the requested ratio, or choose framing that suits the composition.",
-        }
+    def apply(self, prompt: Prompt) -> str:
+        if _is_instruction(prompt.text):
+            return _complete_sentence(prompt.text)
+        return _create_image(prompt.text)
+
+
+def _is_instruction(text: str) -> bool:
+    return bool(
+        re.match(
+            r"^\s*(?:create|generate|draw|paint|illustrate|design|make|show|"
+            r"depict|render|edit|modify|remove|replace|add|turn|transform|"
+            r"apply|produce|visuali[sz]e)\b",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _create_image(text: str) -> str:
+    subject = text.strip()
+    subject = re.sub(r"^(A|An|The)\b", lambda match: match.group(1).lower(), subject)
+    return _complete_sentence(f"Create an image of {subject}")
+
+
+def _complete_sentence(text: str) -> str:
+    sentence = re.sub(r"\s+", " ", text.strip())
+    if not sentence:
+        return sentence
+    sentence = sentence[0].upper() + sentence[1:]
+    if sentence[-1] not in ".!?":
+        sentence += "."
+    return sentence
 
 
 class PromptImprovementService:
-    """Classify a prompt, select a template, and fill its structured slots."""
+    """Classify a prompt and rewrite it using a task-specific rule."""
 
     def __init__(self, classifier: IntentClassifier | None = None) -> None:
         self._classifier = classifier or IntentClassifier()

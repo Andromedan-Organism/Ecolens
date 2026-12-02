@@ -11,13 +11,14 @@ uses a small keyword heuristic to classify prompts as personal/edit, commonly
 depicted, or novel. It is not a machine-learning intent model and can
 misclassify ambiguous prompts.
 
-`PromptTemplate` defines the contract for filling composition, lighting,
-palette, style, and aspect-ratio slots. Implementations format edit,
-photorealistic, digital-art, illustration, logo/icon, diagram, style-transfer,
-and unspecified-style prompts without assuming every request is photographic.
-`PromptImprovementService` selects a template and returns the formatted prompt.
-Personal/edit prompts are formatted but bypass the image-source search. The
-templates are deterministic; they do not call an LLM.
+`PromptTemplate` defines the contract for rewriting a request as a concise
+image-making instruction. Implementations preserve the user's details, turn
+fragments into direct instructions, and add a small number of useful
+format-specific directions for logos and diagrams. They do not append generic
+composition, lighting, palette, and aspect-ratio slots or invent scene details.
+`PromptImprovementService` selects a rewrite based on the request. Personal/edit
+prompts remain edit instructions and bypass image-source search. The rewrites
+are deterministic; they do not call an LLM.
 
 ## Abstraction
 
@@ -25,7 +26,7 @@ templates are deterministic; they do not call an LLM.
 Its abstract `search(query, limit, category=None)` method defines the operation
 every image provider supports; providers that support visual-style filtering can
 use the optional category without exposing their API details.
-`PromptTemplate` also abstracts how a template supplies its slots.
+`PromptTemplate` also abstracts how each prompt type is rewritten.
 `ImageSearchService` can therefore request image results without knowing how
 each provider makes its HTTP request or interprets a response.
 
@@ -37,7 +38,7 @@ implement its `search` contract. The
 Wikimedia provider also inherits from Python's `HTMLParser` through the private
 `_TextExtractor` helper, which extracts readable text from HTML-formatted
 metadata. The prompt template classes inherit from `PromptTemplate` and
-provide different slot guidance.
+provide different task-specific rewrites.
 
 ## Polymorphism
 
@@ -48,7 +49,7 @@ The same call works with any selected implementation, while each provider perfor
 its own source-specific request and result conversion. This is runtime
 polymorphism: the selected implementation determines the behavior.
 `PromptImprovementService` uses the same idea when it selects a
-`PromptTemplate` implementation and applies its slot guidance.
+`PromptTemplate` implementation and applies its rewrite.
 
 ## Encapsulation
 

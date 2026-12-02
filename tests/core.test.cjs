@@ -128,8 +128,8 @@ test('prompt improvement sends the prompt to the configured EcoLens backend', as
   let request;
   const expected = {
     intent: 'commonly_depicted',
-    template_id: 'photorealistic',
-    improved_prompt: 'Subject/request: a blue flower',
+    template_id: 'style_aware',
+    improved_prompt: 'Create an image of a blue flower.',
     should_search: true,
   };
   const result = await improvePromptBackend('a blue flower', {
@@ -178,7 +178,7 @@ test('personal/edit prompt improvement skips the source-search request', async (
         json: async () => ({
           intent: 'personal_edit',
           template_id: 'edit_existing',
-          improved_prompt: 'Subject/request: Edit this photo',
+          improved_prompt: 'Edit this photo.',
           should_search: false,
         }),
       };
