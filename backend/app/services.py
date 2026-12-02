@@ -22,6 +22,18 @@ _ERA_TERMS = {
     "historical", "late", "medieval", "modern", "period",
 }
 _SUBJECT_MODIFIERS = {"baby", "juvenile", "little", "small", "tiny", "young"}
+_SUBJECT_COLOR_TERMS = {
+    "black", "blue", "brown", "gray", "green", "grey", "orange", "pink",
+    "purple", "red", "white", "yellow",
+}
+_SPELLING_VARIANTS = (
+    (re.compile(r"\bwatercolor\b", re.IGNORECASE), "watercolour"),
+    (re.compile(r"\bwatercolour\b", re.IGNORECASE), "watercolor"),
+    (re.compile(r"\bgray\b", re.IGNORECASE), "grey"),
+    (re.compile(r"\bgrey\b", re.IGNORECASE), "gray"),
+    (re.compile(r"\bcolor\b", re.IGNORECASE), "colour"),
+    (re.compile(r"\bcolour\b", re.IGNORECASE), "color"),
+)
 _QUERY_TOKEN = re.compile(r"[^\W_]+(?:['’][^\W_]+)?", re.UNICODE)
 _REQUEST_PREFIX = re.compile(
     r"^(?:(?:please|i)\s+)*(?:(?:need|want|looking for|find me|show me)\s+)?"
@@ -31,7 +43,8 @@ _REQUEST_PREFIX = re.compile(
 )
 _VISUAL_STYLE_TERMS = re.compile(
     r"\b(?:digital artwork|digital art|digital illustration|digital painting|"
-    r"pixel art|photorealistic|photographic|photograph|photo|watercolor|"
+    r"pixel art|photorealistic|photographic|photograph|photo|watercolou?r|"
+    r"aquarelle|"
     r"oil painting|painting|illustration|illustrated|cartoon|sketch|vector|"
     r"clipart|fine art|comic|drawing|logo|icon|infographic|diagram)\b",
     re.IGNORECASE,
@@ -59,7 +72,7 @@ _ILLUSTRATION_TERMS = re.compile(
     re.IGNORECASE,
 )
 _ARTWORK_TERMS = re.compile(
-    r"\b(?:painting|watercolor|oil painting|fine art|digitized artwork)\b",
+    r"\b(?:painting|watercolou?r|aquarelle|oil painting|fine art|digitized artwork)\b",
     re.IGNORECASE,
 )
 _PHOTOGRAPH_TERMS = re.compile(
@@ -181,6 +194,62 @@ def build_search_queries(query: str) -> list[str]:
     return list(dict.fromkeys(query for query in queries if query)) or [normalized]
 
 
+def build_fallback_search_queries(
+    query: str,
+    existing_queries: list[str] | None = None,
+) -> list[str]:
+    """Build a small deterministic fallback set for a zero-result first pass."""
+    normalized = " ".join(query.split())
+    facets = decompose_prompt(normalized)
+    existing = set(existing_queries or build_search_queries(normalized))
+    fallback: list[str] = []
+    facet_query = " ".join(
+        part
+        for part in (
+            facets.subject,
+            facets.action,
+            facets.setting,
+            facets.style,
+            facets.background,
+        )
+        if part
+    )
+
+    for pattern, replacement in _SPELLING_VARIANTS:
+        if pattern.search(facet_query):
+            fallback.append(pattern.sub(replacement, facet_query, count=1))
+
+    if re.search(r"\bwatercolou?r\b", facets.style):
+        fallback.append(" ".join(part for part in (facets.subject, "aquarelle") if part))
+    elif "aquarelle" in facets.style:
+        fallback.extend(
+            " ".join(part for part in (facets.subject, style) if part)
+            for style in ("watercolor", "watercolour")
+        )
+
+    relaxed_subject = " ".join(
+        _singularize_term(term)
+        for term in _content_terms(facets.subject)
+        if term not in _SUBJECT_MODIFIERS | _SUBJECT_COLOR_TERMS
+    )
+    if relaxed_subject and relaxed_subject != facets.subject:
+        fallback.append(
+            " ".join(
+                part
+                for part in (relaxed_subject, facets.setting, facets.style)
+                if part
+            )
+        )
+
+    return list(
+        dict.fromkeys(
+            candidate
+            for candidate in fallback
+            if candidate and candidate not in existing
+        )
+    )[:3]
+
+
 def _content_terms(text: str) -> list[str]:
     return list(
         dict.fromkeys(
@@ -239,33 +308,46 @@ class ImageSearchService:
 
         search_queries = build_search_queries(normalized_query)
         openverse_category = openverse_category_for_prompt(normalized_query)
-        requests = [
-            (source, search_query, openverse_category if source == "openverse" else None)
-            for source in selected_sources
-            for search_query in search_queries
-        ]
-        outcomes = await asyncio.gather(
-            *(
-                self._providers[source].search(
+
+        async def run_queries(
+            queries: list[str],
+        ) -> tuple[list[list[ImageResult]], set[str], set[str]]:
+            requests = [
+                (
+                    source,
                     search_query,
-                    self._MAX_RESULTS,
-                    category,
+                    openverse_category if source == "openverse" else None,
                 )
-                for source, search_query, category in requests
-            ),
-            return_exceptions=True,
+                for source in selected_sources
+                for search_query in queries
+            ]
+            outcomes = await asyncio.gather(
+                *(
+                    self._providers[source].search(
+                        search_query,
+                        self._MAX_RESULTS,
+                        category,
+                    )
+                    for source, search_query, category in requests
+                ),
+                return_exceptions=True,
+            )
+            result_sets: list[list[ImageResult]] = []
+            failed: set[str] = set()
+            successful: set[str] = set()
+            for (source, _, _), outcome in zip(requests, outcomes):
+                if isinstance(outcome, ProviderError):
+                    failed.add(source)
+                elif isinstance(outcome, BaseException):
+                    raise outcome
+                else:
+                    successful.add(source)
+                    result_sets.append(outcome)
+            return result_sets, failed, successful
+
+        results_by_query, failed_sources, successful_sources = await run_queries(
+            search_queries
         )
-        results_by_query: list[list[ImageResult]] = []
-        failed_sources: set[str] = set()
-        successful_sources: set[str] = set()
-        for (source, _, _), outcome in zip(requests, outcomes):
-            if isinstance(outcome, ProviderError):
-                failed_sources.add(source)
-            elif isinstance(outcome, BaseException):
-                raise outcome
-            else:
-                successful_sources.add(source)
-                results_by_query.append(outcome)
 
         if not successful_sources:
             raise ProviderError("All selected image sources are temporarily unavailable")
@@ -275,6 +357,25 @@ class ImageSearchService:
             _content_terms(search_queries[0]),
             [self._source_label(source) for source in selected_sources],
         )
+        if not results:
+            fallback_queries = build_fallback_search_queries(
+                normalized_query,
+                search_queries,
+            )
+            if fallback_queries:
+                search_queries.extend(fallback_queries)
+                fallback_results, fallback_failures, fallback_successes = (
+                    await run_queries(fallback_queries)
+                )
+                results_by_query.extend(fallback_results)
+                failed_sources.update(fallback_failures)
+                successful_sources.update(fallback_successes)
+                results = self._merge_results(
+                    results_by_query,
+                    _content_terms(search_queries[0]),
+                    [self._source_label(source) for source in selected_sources],
+                )
+
         warnings = [
             (
                 f"Some {self._source_label(source)} query variants failed; results may be incomplete."

@@ -223,7 +223,7 @@ class PromptImprovementService:
         ):
             return self._templates["digital_art"]
         if re.search(
-            r"\b(?:illustration|illustrated|cartoon|sketch|watercolor|"
+            r"\b(?:illustration|illustrated|cartoon|sketch|watercolou?r|aquarelle|"
             r"painting|drawing|comic|vector|clipart|pixel art)\b",
             prompt.text,
             re.IGNORECASE,

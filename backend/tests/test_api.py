@@ -14,6 +14,7 @@ from backend.app.providers import (
 from backend.app.prompting import PromptImprovementService
 from backend.app.services import (
     ImageSearchService,
+    build_fallback_search_queries,
     build_search_queries,
     decompose_prompt,
     openverse_category_for_prompt,
@@ -113,6 +114,31 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(watercolor_facets.subject, "fox")
         self.assertEqual(watercolor_facets.setting, "garden")
 
+    def test_fallback_queries_add_spelling_variants_and_relax_color_modifiers(self) -> None:
+        prompt = "watercolour of a blue whale"
+        initial = build_search_queries(prompt)
+
+        self.assertEqual(
+            build_fallback_search_queries(prompt, initial),
+            [
+                "blue whale watercolor",
+                "blue whale aquarelle",
+                "whale watercolour",
+            ],
+        )
+
+        self.assertEqual(
+            build_fallback_search_queries("little penguins"),
+            ["penguin"],
+        )
+        self.assertEqual(
+            build_fallback_search_queries(
+                "little penguins playing on snow in antarctica digital art "
+                "with white background"
+            ),
+            ["penguin snow antarctica digital art"],
+        )
+
     def test_explicit_visual_styles_select_openverse_categories(self) -> None:
         self.assertEqual(
             openverse_category_for_prompt("a vector illustration of a temple"),
@@ -120,6 +146,10 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(
             openverse_category_for_prompt("a watercolor painting of a temple"),
+            "digitized_artwork",
+        )
+        self.assertEqual(
+            openverse_category_for_prompt("a watercolour of a blue whale"),
             "digitized_artwork",
         )
         self.assertEqual(
@@ -168,6 +198,57 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.calls, 4)
         self.assertEqual(provider.queries, response.search_queries)
         self.assertEqual(response.results[0].title, "Blue flower")
+
+    async def test_zero_result_search_retries_with_deterministic_fallback_queries(self) -> None:
+        class FallbackProvider(StubProvider):
+            def __init__(self) -> None:
+                super().__init__()
+                self.queries: list[str] = []
+
+            async def search(
+                self,
+                query: str,
+                limit: int,
+                category: str | None = None,
+            ) -> list[ImageResult]:
+                self.queries.append(query)
+                if query != "blue whale watercolor":
+                    return []
+                return [
+                    ImageResult(
+                        id="whale-watercolor",
+                        title="Blue whale watercolor",
+                        thumbnail="https://images.example/whale-thumb.jpg",
+                        source_url="https://images.example/whale",
+                        image_url="https://images.example/whale.jpg",
+                        creator="Creator",
+                        license="cc0",
+                        license_version="",
+                        license_url="",
+                        attribution="Blue whale watercolor",
+                        source="Openverse",
+                        width=None,
+                        height=None,
+                    )
+                ]
+
+        provider = FallbackProvider()
+        response = await ImageSearchService(
+            {"openverse": provider}
+        ).search("watercolour of a blue whale", ["openverse"])
+
+        self.assertEqual(
+            provider.queries,
+            [
+                "blue whale",
+                "blue whale watercolour",
+                "blue whale watercolor",
+                "blue whale aquarelle",
+                "whale watercolour",
+            ],
+        )
+        self.assertEqual(response.search_queries, provider.queries)
+        self.assertEqual(response.results[0].title, "Blue whale watercolor")
 
     def test_merge_prefers_subject_matches_over_catalog_rank(self) -> None:
         irrelevant = ImageResult(
