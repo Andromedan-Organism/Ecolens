@@ -83,7 +83,8 @@
           <legend>Search sources</legend>
           <label><input type="checkbox" name="source" value="openverse" checked /> Openverse</label>
           <label><input type="checkbox" name="source" value="wikimedia" checked /> Wikimedia Commons</label>
-          <p>Choices are saved on this browser. Commons results are limited to CC0, public-domain, CC BY, and CC BY-SA.</p>
+          <label><input type="checkbox" name="source" value="clevelandart" checked /> Cleveland Museum of Art (CC0)</label>
+          <p>Choices are saved on this browser. Commons results are limited to CC0, public-domain, CC BY, and CC BY-SA. Museum results include only artworks with CC0 image assets.</p>
         </fieldset>
         <button id="search" class="primary" disabled>Improve prompt / find images</button>
       </section>
@@ -99,6 +100,11 @@
       <div id="status" class="status" role="status" aria-live="polite">
         Search selected sources for openly licensed image results.
       </div>
+      <details id="search-details" class="search-details hidden">
+        <summary>Search phrases and filters</summary>
+        <ul id="search-queries"></ul>
+        <ul id="search-filters"></ul>
+      </details>
       <section id="results" class="results" aria-label="Search results"></section>
       <section id="comparison" class="comparison hidden" aria-live="polite"></section>
       <footer>

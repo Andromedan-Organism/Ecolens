@@ -20,7 +20,12 @@ class ImageSearchProvider(ABC):
     """
 
     @abstractmethod
-    async def search(self, query: str, limit: int) -> list[ImageResult]:
+    async def search(
+        self,
+        query: str,
+        limit: int,
+        category: str | None = None,
+    ) -> list[ImageResult]:
         """Return normalized image results for a query."""
 
 
@@ -36,15 +41,23 @@ class OpenverseImageSearchProvider(ImageSearchProvider):
     def __init__(self, client: httpx.AsyncClient) -> None:
         self._client = client
 
-    async def search(self, query: str, limit: int) -> list[ImageResult]:
+    async def search(
+        self,
+        query: str,
+        limit: int,
+        category: str | None = None,
+    ) -> list[ImageResult]:
+        params = {
+            "q": query,
+            "page_size": limit,
+            "license_type": "commercial,modification",
+        }
+        if category:
+            params["category"] = category
         try:
             response = await self._client.get(
                 self._API_URL,
-                params={
-                    "q": query,
-                    "page_size": limit,
-                    "license_type": "commercial,modification",
-                },
+                params=params,
             )
             response.raise_for_status()
             payload = response.json()
@@ -118,7 +131,12 @@ class WikimediaCommonsImageSearchProvider(ImageSearchProvider):
     def __init__(self, client: httpx.AsyncClient) -> None:
         self._client = client
 
-    async def search(self, query: str, limit: int) -> list[ImageResult]:
+    async def search(
+        self,
+        query: str,
+        limit: int,
+        category: str | None = None,
+    ) -> list[ImageResult]:
         try:
             response = await self._client.get(
                 self._API_URL,
@@ -129,7 +147,7 @@ class WikimediaCommonsImageSearchProvider(ImageSearchProvider):
                     "gsrnamespace": 6,
                     "gsrlimit": limit,
                     "prop": "imageinfo",
-                    "iiprop": "url|size|extmetadata",
+                    "iiprop": "url|size|mime|extmetadata",
                     "iiurlwidth": 400,
                     "format": "json",
                     "formatversion": 2,
@@ -161,6 +179,13 @@ class WikimediaCommonsImageSearchProvider(ImageSearchProvider):
             return None
 
         info = imageinfo[0]
+        mime_type = info.get("mime")
+        if (
+            not isinstance(mime_type, str)
+            or not mime_type.startswith("image/")
+            or mime_type.lower() in {"image/vnd.djvu", "image/x.djvu"}
+        ):
+            return None
         metadata = info.get("extmetadata")
         if not isinstance(metadata, dict):
             return None
@@ -229,6 +254,93 @@ class WikimediaCommonsImageSearchProvider(ImageSearchProvider):
         parser = _TextExtractor()
         parser.feed(entry["value"])
         return " ".join("".join(parser.parts).split())
+
+    @staticmethod
+    def _positive_int(value: Any) -> int | None:
+        try:
+            dimension = int(value)
+        except (TypeError, ValueError):
+            return None
+        return dimension if dimension > 0 else None
+
+
+class ClevelandMuseumOpenAccessProvider(ImageSearchProvider):
+    """Search the Cleveland Museum of Art's CC0 image collection."""
+
+    _API_URL = "https://openaccess-api.clevelandart.org/api/artworks/"
+    _CC0_URL = "https://creativecommons.org/publicdomain/zero/1.0/"
+
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        self._client = client
+
+    async def search(
+        self,
+        query: str,
+        limit: int,
+        category: str | None = None,
+    ) -> list[ImageResult]:
+        try:
+            response = await self._client.get(
+                self._API_URL,
+                params={
+                    "q": query,
+                    "limit": limit,
+                    "has_image": 1,
+                    "cc0": 1,
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as error:
+            raise ProviderError(
+                "Cleveland Museum of Art search is temporarily unavailable"
+            ) from error
+
+        items = payload.get("data", []) if isinstance(payload, dict) else []
+        return [
+            result
+            for item in items
+            if (result := self._to_image_result(item)) is not None
+        ]
+
+    @classmethod
+    def _to_image_result(cls, item: Any) -> ImageResult | None:
+        if not isinstance(item, dict) or item.get("share_license_status") != "CC0":
+            return None
+        images = item.get("images")
+        web_image = images.get("web") if isinstance(images, dict) else None
+        if not isinstance(web_image, dict):
+            return None
+        source_url = item.get("url")
+        image_url = web_image.get("url")
+        if not source_url or not image_url:
+            return None
+
+        creators = item.get("creators")
+        creator_names = [
+            creator.get("description")
+            for creator in creators
+            if isinstance(creator, dict) and isinstance(creator.get("description"), str)
+        ] if isinstance(creators, list) else []
+        creator = ", ".join(name.strip() for name in creator_names if name.strip())
+        creator = creator or "Creator not listed"
+        title = str(item.get("title") or "Untitled artwork")
+
+        return ImageResult(
+            id=f"cleveland:{item.get('id') or source_url}",
+            title=title,
+            thumbnail=str(image_url),
+            source_url=str(source_url),
+            image_url=str(image_url),
+            creator=creator,
+            license="cc0",
+            license_version="",
+            license_url=cls._CC0_URL,
+            attribution=f'"{title}" by {creator}. CC0. Source: {source_url}',
+            source="Cleveland Museum of Art",
+            width=cls._positive_int(web_image.get("width")),
+            height=cls._positive_int(web_image.get("height")),
+        )
 
     @staticmethod
     def _positive_int(value: Any) -> int | None:

@@ -44,7 +44,32 @@ test('empty search result is reported as empty', async () => {
     backendUrl: 'https://api.example.test',
     fetchImpl: async () => ({ ok: true, json: async () => ({ results: [] }) }),
   });
-  assert.deepEqual(result, { kind: 'empty', results: [], warnings: [] });
+  assert.deepEqual(result, {
+    kind: 'empty',
+    results: [],
+    warnings: [],
+    searchQueries: [],
+    searchFilters: [],
+  });
+});
+
+test('search preserves the backend query plan and style filters', async () => {
+  const result = await searchBackend('vector illustration of a temple', {
+    coordinator: createSearchCoordinator(),
+    backendUrl: 'https://api.example.test',
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({
+        results: [sample],
+        search_queries: ['vector illustration temple'],
+        search_filters: ['Openverse category: illustration'],
+      }),
+    }),
+  });
+
+  assert.equal(result.kind, 'results');
+  assert.deepEqual(result.searchQueries, ['vector illustration temple']);
+  assert.deepEqual(result.searchFilters, ['Openverse category: illustration']);
 });
 
 test('API errors are surfaced as errors', async () => {
@@ -93,7 +118,7 @@ test('search sends the prompt to the configured EcoLens backend', async () => {
   assert.equal(request.options.method, 'POST');
   assert.deepEqual(JSON.parse(request.options.body), {
     query: 'blue flower',
-    sources: ['openverse', 'wikimedia'],
+    sources: ['openverse', 'wikimedia', 'clevelandart'],
   });
   assert.equal(result.kind, 'results');
 });

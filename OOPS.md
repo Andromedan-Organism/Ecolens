@@ -29,8 +29,9 @@ each provider makes its HTTP request or interprets a response.
 
 ## Inheritance
 
-`OpenverseImageSearchProvider` and `WikimediaCommonsImageSearchProvider` both
-inherit from `ImageSearchProvider` and implement its `search` contract. The
+`OpenverseImageSearchProvider`, `WikimediaCommonsImageSearchProvider`, and
+`ClevelandMuseumOpenAccessProvider` inherit from `ImageSearchProvider` and
+implement its `search` contract. The
 Wikimedia provider also inherits from Python's `HTMLParser` through the private
 `_TextExtractor` helper, which extracts readable text from HTML-formatted
 metadata. The six prompt template classes inherit from `PromptTemplate` and
@@ -41,7 +42,7 @@ provide different slot guidance.
 The application creates both provider implementations and passes them to
 `ImageSearchService` as a mapping of `ImageSearchProvider` instances. The
 service calls `search` on the selected provider through that shared contract.
-The same call works with either implementation, while each provider performs
+The same call works with any selected implementation, while each provider performs
 its own source-specific request and result conversion. This is runtime
 polymorphism: the selected implementation determines the behavior.
 `PromptImprovementService` uses the same idea when it selects a
@@ -55,10 +56,11 @@ as internal by Python convention; it is not strict access control. Callers use
 public operations such as `search` instead of managing those details.
 
 Provider-specific parsing and normalization are kept inside provider methods.
-Both providers return `ImageResult` objects, whose Pydantic model validates the
+All providers return `ImageResult` objects, whose Pydantic model validates the
 common result shape. `SearchRequest` similarly validates API input, and
-`SearchResponse` defines the response shape. These boundaries keep source/API
-details separate from the rest of the application.
+`SearchResponse` defines the result, warning, and generated search-phrase
+shape. These boundaries keep source/API details separate from the rest of the
+application.
 
 ## Where to look
 
@@ -66,6 +68,6 @@ details separate from the rest of the application.
   source-specific parsing.
 - `backend/app/prompting.py`: intent classifier, prompt templates, and
   improvement service.
-- `backend/app/services.py`: provider selection, orchestration, and merging.
+- `backend/app/services.py`: concise query planning, provider fan-out, relevance ranking, and merging.
 - `backend/app/models.py`: validated request, result, and response models.
 - `backend/app/main.py`: provider construction and injection into the service.

@@ -193,7 +193,7 @@ def main() -> None:
                 f"{base_url}/api/search",
                 json={
                     "query": prompt["prompt"],
-                    "sources": ["openverse", "wikimedia"],
+                    "sources": ["openverse", "wikimedia", "clevelandart"],
                 },
             )
             response.raise_for_status()

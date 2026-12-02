@@ -129,7 +129,12 @@
     return { kind: 'search', improvement, search };
   }
 
-  async function searchBackend(query, { fetchImpl, coordinator, backendUrl, sources = ['openverse', 'wikimedia'] }) {
+  async function searchBackend(query, {
+    fetchImpl,
+    coordinator,
+    backendUrl,
+    sources = ['openverse', 'wikimedia', 'clevelandart'],
+  }) {
     const selectedSources = [...new Set(sources)];
     const searchKey = JSON.stringify([query, selectedSources]);
     const { id, promise } = coordinator.begin(searchKey, async () => {
@@ -147,9 +152,11 @@
       if (!coordinator.isCurrent(id)) return { kind: 'stale', results: [] };
       const results = normalizeResults(payload);
       const warnings = Array.isArray(payload?.warnings) ? payload.warnings : [];
+      const searchQueries = Array.isArray(payload?.search_queries) ? payload.search_queries : [];
+      const searchFilters = Array.isArray(payload?.search_filters) ? payload.search_filters : [];
       return results.length
-        ? { kind: 'results', results, warnings }
-        : { kind: 'empty', results: [], warnings };
+        ? { kind: 'results', results, warnings, searchQueries, searchFilters }
+        : { kind: 'empty', results: [], warnings, searchQueries, searchFilters };
     } catch (error) {
       if (!coordinator.isCurrent(id)) return { kind: 'stale', results: [] };
       return { kind: 'error', message: error.message, results: [] };

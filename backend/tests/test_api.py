@@ -5,25 +5,37 @@ import httpx
 from backend.app.main import app, get_prompt_improvement_service, get_search_service
 from backend.app.models import ImageResult, PromptIntent
 from backend.app.providers import (
+    ClevelandMuseumOpenAccessProvider,
     ImageSearchProvider,
     OpenverseImageSearchProvider,
     ProviderError,
     WikimediaCommonsImageSearchProvider,
 )
 from backend.app.prompting import PromptImprovementService
-from backend.app.services import ImageSearchService
+from backend.app.services import (
+    ImageSearchService,
+    build_search_queries,
+    openverse_category_for_prompt,
+)
 
 
 class StubProvider(ImageSearchProvider):
     def __init__(self) -> None:
         self.query: str | None = None
         self.limit: int | None = None
+        self.category: str | None = None
         self.calls = 0
 
-    async def search(self, query: str, limit: int) -> list[ImageResult]:
+    async def search(
+        self,
+        query: str,
+        limit: int,
+        category: str | None = None,
+    ) -> list[ImageResult]:
         self.calls += 1
         self.query = query
         self.limit = limit
+        self.category = category
         return [
             ImageResult(
                 id="image-1",
@@ -52,6 +64,113 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(provider.query, "blue flower")
         self.assertEqual(provider.limit, 12)
         self.assertEqual(response.results[0].license_version, "4.0")
+        self.assertEqual(response.search_queries, ["blue flower"])
+
+    def test_verbose_prompt_produces_subject_keyword_and_original_queries(self) -> None:
+        queries = build_search_queries(
+            "need an image showing classical indian temple architecture of the "
+            "medieval ages, the temple should have a clear blue sky as the background"
+        )
+
+        self.assertEqual(
+            queries,
+            [
+                "indian temple architecture",
+                "indian temple",
+                "indian temple architecture classical medieval ages clear blue sky",
+                "need an image showing classical indian temple architecture of the "
+                "medieval ages, the temple should have a clear blue sky as the background",
+            ],
+        )
+
+    def test_explicit_visual_styles_select_openverse_categories(self) -> None:
+        self.assertEqual(
+            openverse_category_for_prompt("a vector illustration of a temple"),
+            "illustration",
+        )
+        self.assertEqual(
+            openverse_category_for_prompt("a watercolor painting of a temple"),
+            "digitized_artwork",
+        )
+        self.assertEqual(
+            openverse_category_for_prompt("a photorealistic temple photograph"),
+            "photograph",
+        )
+        self.assertIsNone(openverse_category_for_prompt("an Indian temple at sunrise"))
+
+    async def test_explicit_illustration_prompt_filters_openverse_and_reports_filter(self) -> None:
+        provider = StubProvider()
+
+        response = await ImageSearchService(
+            {"openverse": provider}
+        ).search("a vector illustration of a temple", ["openverse"])
+
+        self.assertEqual(provider.category, "illustration")
+        self.assertEqual(response.search_filters, ["Openverse category: illustration"])
+
+    async def test_verbose_search_fans_out_over_query_variants(self) -> None:
+        class RecordingProvider(StubProvider):
+            def __init__(self) -> None:
+                super().__init__()
+                self.queries: list[str] = []
+
+            async def search(
+                self,
+                query: str,
+                limit: int,
+                category: str | None = None,
+            ) -> list[ImageResult]:
+                self.queries.append(query)
+                return await super().search(query, limit, category)
+
+        provider = RecordingProvider()
+        service = ImageSearchService({"openverse": provider})
+        response = await service.search(
+            "need an image showing classical indian temple architecture "
+            "of medieval ages, the temple should have a clear blue sky as the background",
+            ["openverse"],
+        )
+
+        self.assertEqual(provider.calls, 4)
+        self.assertEqual(provider.queries, response.search_queries)
+        self.assertEqual(response.results[0].title, "Blue flower")
+
+    def test_merge_prefers_subject_matches_over_catalog_rank(self) -> None:
+        irrelevant = ImageResult(
+            id="book",
+            title="Egyptian mythology book cover",
+            thumbnail="https://images.example/book.jpg",
+            source_url="https://images.example/book",
+            image_url="https://images.example/book.jpg",
+            creator="Creator",
+            license="cc0",
+            license_version="",
+            license_url="",
+            attribution="Book cover",
+            width=None,
+            height=None,
+        )
+        relevant = ImageResult(
+            id="temple",
+            title="Classical Indian temple architecture",
+            thumbnail="https://images.example/temple.jpg",
+            source_url="https://images.example/temple",
+            image_url="https://images.example/temple.jpg",
+            creator="Creator",
+            license="cc0",
+            license_version="",
+            license_url="",
+            attribution="Temple",
+            width=None,
+            height=None,
+        )
+
+        ranked = ImageSearchService._merge_results(
+            [[irrelevant, relevant]],
+            ["indian", "temple", "architecture"],
+        )
+
+        self.assertEqual(ranked[0].id, "temple")
 
     async def test_service_rejects_empty_or_overlong_queries(self) -> None:
         service = ImageSearchService({"openverse": StubProvider()})
@@ -63,7 +182,12 @@ class ImageSearchServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_service_deduplicates_results_and_reports_partial_source_failure(self) -> None:
         class FailingProvider(ImageSearchProvider):
-            async def search(self, query: str, limit: int) -> list[ImageResult]:
+            async def search(
+                self,
+                query: str,
+                limit: int,
+                category: str | None = None,
+            ) -> list[ImageResult]:
                 raise ProviderError("source unavailable")
 
         openverse = StubProvider()
@@ -126,6 +250,18 @@ class OpenverseProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(results[0].height, 800)
         self.assertEqual(results[0].source, "Openverse")
 
+    async def test_provider_sends_explicit_illustration_category(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.params["category"], "illustration")
+            return httpx.Response(200, json={"results": []})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = OpenverseImageSearchProvider(client)
+            self.assertEqual(
+                await provider.search("vector illustration", 12, "illustration"),
+                [],
+            )
+
     async def test_provider_surfaces_upstream_errors(self) -> None:
         async with httpx.AsyncClient(
             transport=httpx.MockTransport(
@@ -143,6 +279,7 @@ class WikimediaCommonsProviderTests(unittest.IsolatedAsyncioTestCase):
         def handler(request: httpx.Request) -> httpx.Response:
             self.assertEqual(request.url.params["gsrsearch"], "blue flower")
             self.assertEqual(request.url.params["gsrnamespace"], "6")
+            self.assertIn("mime", request.url.params["iiprop"])
             return httpx.Response(
                 200,
                 json={
@@ -156,6 +293,7 @@ class WikimediaCommonsProviderTests(unittest.IsolatedAsyncioTestCase):
                                         "url": "https://upload.wikimedia.org/blue.jpg",
                                         "thumburl": "https://upload.wikimedia.org/thumb.jpg",
                                         "descriptionurl": "https://commons.wikimedia.org/wiki/File:Blue_flower.jpg",
+                                        "mime": "image/jpeg",
                                         "width": 1200,
                                         "height": 800,
                                         "extmetadata": {
@@ -176,8 +314,24 @@ class WikimediaCommonsProviderTests(unittest.IsolatedAsyncioTestCase):
                                         "url": "https://upload.wikimedia.org/restricted.jpg",
                                         "thumburl": "https://upload.wikimedia.org/restricted-thumb.jpg",
                                         "descriptionurl": "https://commons.wikimedia.org/wiki/File:Restricted.jpg",
+                                        "mime": "image/jpeg",
                                         "extmetadata": {
                                             "LicenseShortName": {"value": "CC BY-NC 4.0"}
+                                        },
+                                    }
+                                ],
+                            },
+                            {
+                                "pageid": 44,
+                                "title": "File:History of Indian architecture.pdf",
+                                "imageinfo": [
+                                    {
+                                        "url": "https://upload.wikimedia.org/book.pdf",
+                                        "thumburl": "https://upload.wikimedia.org/book-thumb.jpg",
+                                        "descriptionurl": "https://commons.wikimedia.org/wiki/File:History_of_Indian_architecture.pdf",
+                                        "mime": "application/pdf",
+                                        "extmetadata": {
+                                            "LicenseShortName": {"value": "CC BY 4.0"}
                                         },
                                     }
                                 ],
@@ -209,12 +363,77 @@ class WikimediaCommonsProviderTests(unittest.IsolatedAsyncioTestCase):
                 await provider.search("blue flower", 12)
 
 
+class ClevelandMuseumOpenAccessProviderTests(unittest.IsolatedAsyncioTestCase):
+    async def test_provider_requests_and_maps_only_cc0_art_with_images(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            self.assertEqual(request.url.params["q"], "indian temple")
+            self.assertEqual(request.url.params["limit"], "12")
+            self.assertEqual(request.url.params["cc0"], "1")
+            self.assertEqual(request.url.params["has_image"], "1")
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "id": 123,
+                            "title": "Temple print",
+                            "share_license_status": "CC0",
+                            "url": "https://clevelandart.org/art/123",
+                            "creators": [{"description": "A. Artist"}],
+                            "images": {
+                                "web": {
+                                    "url": "https://images.example/artwork.jpg",
+                                    "width": "800",
+                                    "height": 600,
+                                }
+                            },
+                        },
+                        {
+                            "id": 124,
+                            "title": "Restricted painting",
+                            "share_license_status": "Copyrighted",
+                            "url": "https://clevelandart.org/art/124",
+                            "images": {"web": {"url": "https://images.example/no.jpg"}},
+                        },
+                    ]
+                },
+            )
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            provider = ClevelandMuseumOpenAccessProvider(client)
+            results = await provider.search("indian temple", 12)
+
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0].source, "Cleveland Museum of Art")
+        self.assertEqual(results[0].license, "cc0")
+        self.assertEqual(results[0].creator, "A. Artist")
+        self.assertEqual(results[0].width, 800)
+        self.assertEqual(
+            results[0].license_url,
+            "https://creativecommons.org/publicdomain/zero/1.0/",
+        )
+
+    async def test_provider_surfaces_upstream_errors(self) -> None:
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _request: httpx.Response(503))
+        ) as client:
+            provider = ClevelandMuseumOpenAccessProvider(client)
+
+            with self.assertRaises(ProviderError):
+                await provider.search("indian temple", 12)
+
+
 class SearchApiTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.provider = StubProvider()
         self.commons_provider = StubProvider()
+        self.art_provider = StubProvider()
         app.dependency_overrides[get_search_service] = lambda: ImageSearchService(
-            {"openverse": self.provider, "wikimedia": self.commons_provider}
+            {
+                "openverse": self.provider,
+                "wikimedia": self.commons_provider,
+                "clevelandart": self.art_provider,
+            }
         )
         app.dependency_overrides[get_prompt_improvement_service] = (
             lambda: PromptImprovementService()
@@ -246,12 +465,13 @@ class SearchApiTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response.status_code, 422)
 
-    async def test_search_defaults_to_both_sources(self) -> None:
+    async def test_search_defaults_to_all_sources(self) -> None:
         response = await self.client.post("/api/search", json={"query": "blue flower"})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.provider.calls, 1)
         self.assertEqual(self.commons_provider.calls, 1)
+        self.assertEqual(self.art_provider.calls, 1)
 
     async def test_search_rejects_unsupported_source(self) -> None:
         response = await self.client.post(

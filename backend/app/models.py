@@ -31,10 +31,10 @@ class SearchRequest(BaseModel):
     """Validated input boundary for a search and its selected providers."""
 
     query: str = Field(min_length=1, max_length=300)
-    sources: list[Literal["openverse", "wikimedia"]] = Field(
-        default_factory=lambda: ["openverse", "wikimedia"],
+    sources: list[Literal["openverse", "wikimedia", "clevelandart"]] = Field(
+        default_factory=lambda: ["openverse", "wikimedia", "clevelandart"],
         min_length=1,
-        max_length=2,
+        max_length=3,
     )
 
 
@@ -61,3 +61,5 @@ class SearchResponse(BaseModel):
 
     results: list[ImageResult]
     warnings: list[str] = Field(default_factory=list)
+    search_queries: list[str] = Field(default_factory=list)
+    search_filters: list[str] = Field(default_factory=list)

@@ -13,6 +13,7 @@ from backend.app.models import (
     SearchResponse,
 )
 from backend.app.providers import (
+    ClevelandMuseumOpenAccessProvider,
     OpenverseImageSearchProvider,
     ProviderError,
     WikimediaCommonsImageSearchProvider,
@@ -37,6 +38,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             {
                 "openverse": OpenverseImageSearchProvider(client),
                 "wikimedia": WikimediaCommonsImageSearchProvider(client),
+                "clevelandart": ClevelandMuseumOpenAccessProvider(client),
             }
         )
         app.state.prompt_improvement_service = PromptImprovementService()

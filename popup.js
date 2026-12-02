@@ -53,6 +53,10 @@ function schedulePanelStateSave() {
       prompt: promptBox.value,
       improvement: lastImprovement,
       results: displayedResults,
+      searchQueries: [...$('search-queries').querySelectorAll('li')]
+        .map((item) => item.textContent),
+      searchFilters: [...$('search-filters').querySelectorAll('li')]
+        .map((item) => item.textContent),
       selectedIds: [...selectedIds],
       comparisonVisible: !comparison.classList.contains('hidden'),
       status: $('status').textContent,
@@ -91,6 +95,23 @@ function renderResults(results) {
   schedulePanelStateSave();
 }
 
+function renderSearchDetails(queries, filters = []) {
+  const details = $('search-details');
+  for (const [id, values] of [
+    ['search-queries', queries],
+    ['search-filters', filters],
+  ]) {
+    const list = $(id);
+    list.replaceChildren();
+    for (const value of values) {
+      const item = document.createElement('li');
+      item.textContent = value;
+      list.append(item);
+    }
+  }
+  details.classList.toggle('hidden', queries.length === 0 && filters.length === 0);
+}
+
 function restorePanelState(state) {
   if (!state || state.version !== 1) return;
   restoringPanelState = true;
@@ -108,6 +129,14 @@ function restorePanelState(state) {
       typeof item.sourceUrl === 'string'
     ))
     : [];
+  renderSearchDetails(
+    Array.isArray(state.searchQueries)
+      ? state.searchQueries.filter((query) => typeof query === 'string')
+      : [],
+    Array.isArray(state.searchFilters)
+      ? state.searchFilters.filter((filter) => typeof filter === 'string')
+      : [],
+  );
   renderResults(validResults);
   const resultIds = new Set(displayedResults.map((item) => item.id));
   selectedIds = new Set(
@@ -392,7 +421,11 @@ async function runSearch() {
         renderPromptImprovement(improvement);
         if (improvement.should_search) {
           const sourceLabels = selectedSources.map((source) => (
-            source === 'wikimedia' ? 'Wikimedia Commons' : 'Openverse'
+            {
+              openverse: 'Openverse',
+              wikimedia: 'Wikimedia Commons',
+              clevelandart: 'Cleveland Museum of Art',
+            }[source]
           ));
           setStatus(`Searching ${sourceLabels.join(' and ')}…`, 'loading');
         }
@@ -401,6 +434,7 @@ async function runSearch() {
     if (requestId !== promptRequestId || workflow.kind === 'stale') return;
 
     if (workflow.kind === 'prompt-only') {
+      renderSearchDetails([]);
       renderResults([]);
       setStatus(
         'Personal/edit prompt detected. Image-source search was skipped. Copy the improved prompt for your image editor.',
@@ -411,6 +445,7 @@ async function runSearch() {
 
     const outcome = workflow.search;
     if (requestId !== promptRequestId || outcome.kind === 'stale') return;
+    renderSearchDetails(outcome.searchQueries || [], outcome.searchFilters || []);
     if (outcome.kind === 'error') {
       renderResults([]);
       setStatus(`Search failed: ${outcome.message}. Try again.`, 'error');
@@ -435,6 +470,7 @@ promptBox.addEventListener('input', () => {
   promptRequestId += 1;
   lastImprovement = null;
   promptImprovementPanel.classList.add('hidden');
+  renderSearchDetails([]);
   updatePrivacy();
   schedulePanelStateSave();
 });
