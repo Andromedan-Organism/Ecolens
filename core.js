@@ -106,7 +106,14 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt }),
     });
-    if (!response.ok) throw new Error(`EcoLens API returned ${response.status}`);
+    if (!response.ok) {
+      if (response.status === 404) {
+        throw new Error(
+          'Prompt improvement is not available on the deployed EcoLens API. Redeploy the latest backend from master on Render',
+        );
+      }
+      throw new Error(`EcoLens API returned ${response.status}`);
+    }
     return response.json();
   }
 

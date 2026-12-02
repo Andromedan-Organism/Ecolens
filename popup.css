@@ -23,7 +23,8 @@ button:focus-visible, a:focus-visible, summary:focus-visible, textarea:focus-vis
 }
 
 body {
-  width: 440px;
+  width: 100%;
+  min-width: 280px;
   max-width: 100%;
   min-height: 100vh;
   margin: 0;
@@ -226,7 +227,7 @@ textarea:focus-visible { border-color: var(--blue); }
 .status[data-state="warning"] { color: #8c5a19; }
 .status[data-state="success"] { color: var(--green-dark); font-weight: 700; }
 
-.results { display: grid; max-height: 350px; grid-template-columns: 1fr 1fr; gap: 9px; overflow: auto; }
+.results { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .card { overflow: hidden; border: 1px solid #a9c5b7; border-radius: 2px; background: var(--white); }
 .card > img { display: block; width: 100%; height: 108px; border-bottom: 1px solid #c8dacf; background: #e8f0eb; object-fit: cover; }
 .meta { padding: 8px; }
@@ -257,7 +258,7 @@ textarea:focus-visible { border-color: var(--blue); }
 
 footer { margin-top: 11px; padding: 9px 1px 0; border-top: 1px solid #b9d1c4; color: #718076; font-size: 10px; line-height: 1.5; }
 
-@media (max-width: 360px) {
+@media (max-width: 420px) {
   .app-header { padding: 11px 12px 0; }
   .brand-copy h1 { font-size: 36px; }
   .header-art { flex-basis: 78px; width: 78px; height: 74px; }

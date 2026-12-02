@@ -11,13 +11,17 @@ const sourceInputs = [...document.querySelectorAll('input[name="source"]')];
 const availableSources = sourceInputs.map((input) => input.value);
 const sourcePreferenceKey = 'preferredSources';
 const impactStatsKey = 'impactStats';
+const panelStateKey = 'panelState';
 let selectedSources = [...availableSources];
 let sourcePreferencesReady = false;
+let restoringPanelState = false;
+let panelStateSaveTimer;
 let confirmedReuses = 0;
 let impactSaveQueue = Promise.resolve();
 let displayedResults = [];
 let selectedIds = new Set();
 let promptRequestId = 0;
+let lastImprovement = null;
 
 function updateImpactSummary() {
   const estimate = EcoLensCore.estimateAvoidedImpact(confirmedReuses);
@@ -37,9 +41,33 @@ function setStatus(message, state = '') {
   const status = $('status');
   status.textContent = message;
   status.dataset.state = state;
+  schedulePanelStateSave();
+}
+
+function schedulePanelStateSave() {
+  if (restoringPanelState) return;
+  clearTimeout(panelStateSaveTimer);
+  panelStateSaveTimer = setTimeout(async () => {
+    const state = {
+      version: 1,
+      prompt: promptBox.value,
+      improvement: lastImprovement,
+      results: displayedResults,
+      selectedIds: [...selectedIds],
+      comparisonVisible: !comparison.classList.contains('hidden'),
+      status: $('status').textContent,
+      statusState: $('status').dataset.state || '',
+    };
+    try {
+      await chrome.storage.session.set({ [panelStateKey]: state });
+    } catch (error) {
+      console.error('Could not preserve EcoLens state for this browser session.', error);
+    }
+  }, 120);
 }
 
 function renderPromptImprovement(improvement) {
+  lastImprovement = improvement;
   const intentLabels = {
     personal_edit: 'Personal/edit',
     commonly_depicted: 'Commonly depicted',
@@ -49,6 +77,7 @@ function renderPromptImprovement(improvement) {
     `Intent: ${intentLabels[improvement.intent] || improvement.intent} · Template: ${improvement.template_label}`;
   improvedPrompt.value = improvement.improved_prompt;
   promptImprovementPanel.classList.remove('hidden');
+  schedulePanelStateSave();
 }
 
 function renderResults(results) {
@@ -59,11 +88,58 @@ function renderResults(results) {
   comparison.classList.add('hidden');
   for (const item of results) resultsContainer.append(makeCard(item));
   updateCompareButton();
+  schedulePanelStateSave();
+}
+
+function restorePanelState(state) {
+  if (!state || state.version !== 1) return;
+  restoringPanelState = true;
+  promptBox.value = typeof state.prompt === 'string' ? state.prompt : '';
+
+  if (state.improvement && typeof state.improvement.improved_prompt === 'string') {
+    renderPromptImprovement(state.improvement);
+  }
+
+  const validResults = Array.isArray(state.results)
+    ? state.results.filter((item) => (
+      item &&
+      typeof item.id === 'string' &&
+      typeof item.thumbnail === 'string' &&
+      typeof item.sourceUrl === 'string'
+    ))
+    : [];
+  renderResults(validResults);
+  const resultIds = new Set(displayedResults.map((item) => item.id));
+  selectedIds = new Set(
+    (Array.isArray(state.selectedIds) ? state.selectedIds : [])
+      .filter((id) => resultIds.has(id))
+      .slice(0, 2),
+  );
+  resultsContainer.querySelectorAll('.select-result input').forEach((input) => {
+    input.checked = selectedIds.has(input.value);
+  });
+  updateCompareButton();
+  if (state.comparisonVisible && selectedIds.size === 2) compareSelected();
+
+  const wasLoading = state.statusState === 'loading';
+  setStatus(
+    wasLoading
+      ? 'The previous search was interrupted. Run it again to continue.'
+      : typeof state.status === 'string'
+        ? state.status
+        : 'Search selected sources for openly licensed image results.',
+    wasLoading ? 'warning' : typeof state.statusState === 'string' ? state.statusState : '',
+  );
+  restoringPanelState = false;
+  updatePrivacy();
 }
 
 async function loadSourcePreferences() {
   try {
-    const stored = await chrome.storage.local.get([sourcePreferenceKey, impactStatsKey]);
+    const [stored, session] = await Promise.all([
+      chrome.storage.local.get([sourcePreferenceKey, impactStatsKey]),
+      chrome.storage.session.get(panelStateKey),
+    ]);
     if (Array.isArray(stored[sourcePreferenceKey])) {
       const validSources = stored[sourcePreferenceKey].filter((source) => availableSources.includes(source));
       if (validSources.length) selectedSources = [...new Set(validSources)];
@@ -75,6 +151,7 @@ async function loadSourcePreferences() {
     });
     updateImpactSummary();
     sourcePreferencesReady = true;
+    restorePanelState(session[panelStateKey]);
     updatePrivacy();
   } catch {
     setStatus('Could not load source preferences. Reload EcoLens and try again.', 'error');
@@ -214,6 +291,7 @@ function makeCard(item) {
     if (select.checked) selectedIds.add(item.id);
     else selectedIds.delete(item.id);
     updateCompareButton();
+    schedulePanelStateSave();
   });
   selectLabel.append(select, document.createTextNode('Compare'));
   actions.append(selectLabel);
@@ -294,6 +372,7 @@ function compareSelected() {
     grid.append(option);
   }
   comparison.append(grid);
+  schedulePanelStateSave();
 }
 
 async function runSearch() {
@@ -354,8 +433,10 @@ async function runSearch() {
 
 promptBox.addEventListener('input', () => {
   promptRequestId += 1;
+  lastImprovement = null;
   promptImprovementPanel.classList.add('hidden');
   updatePrivacy();
+  schedulePanelStateSave();
 });
 searchButton.addEventListener('click', runSearch);
 sourceInputs.forEach((input) => input.addEventListener('change', saveSourcePreferences));

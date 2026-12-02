@@ -9,11 +9,13 @@ A Manifest V3 browser extension with a Python/FastAPI backend for finding openly
 ## Load in Chrome or Edge
 
 1. Open the browser's extensions page and enable Developer mode.
-2. Choose **Load unpacked** and select this folder.
-3. Configure and deploy the backend using the steps below, then load the extension unpacked.
+2. Choose **Load unpacked** and select this folder. EcoLens opens in the browser's side panel, keeping the page visible beside it.
+3. Configure and deploy the backend using the steps below.
 4. Enter a prompt and select **Improve prompt / find images**. EcoLens classifies it with a rule-based heuristic and formats it with one of six prompt templates.
 5. Personal/edit prompts skip image-source search and show the improved prompt. Other prompts are searched on the selected Openverse and Wikimedia Commons sources.
 6. Select two results to compare their appearance, dimensions (when provided), and license details. Open source and license terms before reuse; copy the provided attribution when needed.
+
+The side panel can be resized and moved to either side using the browser's side-panel controls. Closing and reopening EcoLens in the same browser session restores the current prompt, results, and comparison; session state is cleared when the browser session ends.
 
 ## Privacy
 
@@ -21,7 +23,7 @@ The entered prompt is sent to the EcoLens backend hosted on Render for rule-base
 
 The impact panel counts only results the user explicitly marks as reused instead of generating. It estimates 2.907 Wh per marked reuse from the mean image-generation inference energy reported by [Luccioni et al. (ACM FAccT 2024)](https://arxiv.org/abs/2311.16863), then estimates about 0.87 g CO2e using the study's AWS us-west-2 grid intensity of 297.6 g CO2e/kWh. This gross research-based proxy does not subtract EcoLens search/network energy or embodied hardware impacts; it is not a measurement of EcoLens use or an individual user's actual avoided emissions. Results vary by model, hardware, image settings, and electricity mix. The reuse count is stored locally in the extension.
 
-The extension requests access to the EcoLens API and browser local storage. It does not read chat pages. The backend uses the Openverse API and Wikimedia Commons' MediaWiki API; it does not scrape source websites. Wikimedia results are limited to CC0, public-domain, CC BY, and CC BY-SA records with license metadata. Always verify the original license page before reuse. Openverse offers anonymous API access subject to rate limits. See [Openverse API docs](https://api.openverse.org/v1/), [Openverse authentication and throttling](https://docs.openverse.org/api/reference/authentication_and_throttling.html), [Wikimedia Commons API: Search](https://www.mediawiki.org/wiki/API:Search), and [API: Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo).
+The extension requests access to the EcoLens API and browser storage. Search drafts and results are kept in browser session storage so the panel can be closed and reopened without losing work; they are cleared when the browser session ends. Source preferences and reuse counts are stored locally by the browser extension. It does not read chat pages. The backend uses the Openverse API and Wikimedia Commons' MediaWiki API; it does not scrape source websites. Wikimedia results are limited to CC0, public-domain, CC BY, and CC BY-SA records with license metadata. Always verify the original license page before reuse. Openverse offers anonymous API access subject to rate limits. See [Openverse API docs](https://api.openverse.org/v1/), [Openverse authentication and throttling](https://docs.openverse.org/api/reference/authentication_and_throttling.html), [Wikimedia Commons API: Search](https://www.mediawiki.org/wiki/API:Search), and [API: Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo).
 
 ## Python backend and OOP design
 
@@ -40,6 +42,8 @@ The API is live at [https://ecolens-8mvu.onrender.com](https://ecolens-8mvu.onre
 To deploy it yourself, connect this repository in Render and create a Python web service using the settings in `render.yaml`. You can create the service manually; using a Render Blueprint is optional.
 
 The API is public and has no user authentication in this MVP. CORS is not authentication; use provider-side rate limits/monitoring and add an access-control strategy before treating this as a production service. Render's free service may sleep when idle, so the first search after a quiet period can take longer.
+
+If prompt improvement returns 404 while `/health` is healthy, redeploy the latest `master` commit on Render. The prompt-improvement route is part of the backend, but an older deployed build may not expose it yet.
 
 ## Tests
 

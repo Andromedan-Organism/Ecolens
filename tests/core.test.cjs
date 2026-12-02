@@ -130,6 +130,16 @@ test('prompt improvement API errors are surfaced', async () => {
   );
 });
 
+test('missing deployed prompt-improvement endpoint explains how to restore it', async () => {
+  await assert.rejects(
+    improvePromptBackend('a blue flower', {
+      backendUrl: 'https://api.example.test',
+      fetchImpl: async () => ({ ok: false, status: 404 }),
+    }),
+    /not available.*Redeploy the latest backend from master on Render/i,
+  );
+});
+
 test('personal/edit prompt improvement skips the source-search request', async () => {
   const requests = [];
   const response = await processPromptBackend('Edit this photo', {

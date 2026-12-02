@@ -4,9 +4,15 @@
   "version": "0.4.0",
   "description": "Find reusable images and review their licenses before generating a new image.",
   "host_permissions": ["https://ecolens-8mvu.onrender.com/*"],
-  "permissions": ["storage"],
+  "minimum_chrome_version": "114",
+  "permissions": ["sidePanel", "storage"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "popup.html"
+  },
   "action": {
-    "default_title": "EcoLens",
-    "default_popup": "popup.html"
+    "default_title": "Open EcoLens side panel"
   }
 }
