@@ -13,6 +13,12 @@
     "default_path": "popup.html"
   },
   "action": {
-    "default_title": "Open EcoLens side panel"
+    "default_title": "Open EcoLens side panel",
+    "default_icon":{
+      "128":"assets/icon_ecolens.png"
+    }
+  },
+  "icons": {
+    "128": "assets/icon_ecolens.png"
   }
 }
