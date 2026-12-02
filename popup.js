@@ -22,6 +22,8 @@ let displayedResults = [];
 let selectedIds = new Set();
 let promptRequestId = 0;
 let lastImprovement = null;
+let searchInProgress = false;
+let loadingNoticeTimer;
 
 function updateImpactSummary() {
   const estimate = EcoLensCore.estimateAvoidedImpact(confirmedReuses);
@@ -34,14 +36,50 @@ function updatePrivacy() {
   const result = EcoLensCore.inspectPrompt(promptBox.value);
   $('privacy').textContent = result.message;
   $('privacy').classList.toggle('warning', result.hasWarning);
-  searchButton.disabled = !sourcePreferencesReady || !result.prompt || result.hasWarning;
+  searchButton.disabled =
+    searchInProgress || !sourcePreferencesReady || !result.prompt || result.hasWarning;
 }
 
 function setStatus(message, state = '') {
   const status = $('status');
-  status.textContent = message;
+  $('status-message').textContent = message;
   status.dataset.state = state;
   schedulePanelStateSave();
+}
+
+function renderResultSkeletons() {
+  const cards = Array.from({ length: 4 }, () => {
+    const card = document.createElement('div');
+    card.className = 'skeleton-card';
+    card.setAttribute('aria-hidden', 'true');
+    card.innerHTML = '<span class="skeleton-image"></span><span class="skeleton-line"></span><span class="skeleton-line skeleton-line--short"></span>';
+    return card;
+  });
+  resultsContainer.replaceChildren(...cards);
+}
+
+function setLoading(loading) {
+  clearTimeout(loadingNoticeTimer);
+  $('loading-indicator').classList.toggle('hidden', !loading);
+  searchButton.setAttribute('aria-busy', String(loading));
+  if (loading) searchButton.disabled = true;
+  resultsContainer.setAttribute('aria-busy', String(loading));
+  resultsContainer.classList.toggle('is-refreshing', loading && displayedResults.length > 0);
+
+  if (loading && displayedResults.length === 0) {
+    renderResultSkeletons();
+    loadingNoticeTimer = setTimeout(() => {
+      if (searchInProgress) {
+        setStatus('Still searching. Image catalogs can take a little while.');
+      }
+    }, 6000);
+  } else if (!loading && displayedResults.length === 0) {
+    resultsContainer.replaceChildren();
+  }
+}
+
+function updateSourceSelectionSummary() {
+  $('source-selection-summary').textContent = `${selectedSources.length} selected`;
 }
 
 function schedulePanelStateSave() {
@@ -173,6 +211,7 @@ async function loadSourcePreferences() {
       const validSources = stored[sourcePreferenceKey].filter((source) => availableSources.includes(source));
       if (validSources.length) selectedSources = [...new Set(validSources)];
     }
+    updateSourceSelectionSummary();
     const storedCount = stored[impactStatsKey]?.confirmedReuses;
     confirmedReuses = Number.isSafeInteger(storedCount) && storedCount > 0 ? storedCount : 0;
     sourceInputs.forEach((input) => {
@@ -223,6 +262,7 @@ async function saveSourcePreferences() {
   }
 
   selectedSources = nextSources;
+  updateSourceSelectionSummary();
   updatePrivacy();
   try {
     await chrome.storage.local.set({ [sourcePreferenceKey]: selectedSources });
@@ -235,11 +275,20 @@ function makeCard(item) {
   const card = document.createElement('article');
   card.className = 'card';
 
+  const previewTrigger = document.createElement('button');
+  previewTrigger.type = 'button';
+  previewTrigger.className = 'preview-trigger';
+  previewTrigger.setAttribute('aria-label', `Preview full image: ${item.title}`);
   const image = document.createElement('img');
   image.loading = 'lazy';
   image.src = item.thumbnail;
   image.alt = item.title;
-  card.append(image);
+  previewTrigger.append(image);
+  const previewLabel = document.createElement('span');
+  previewLabel.textContent = 'Preview';
+  previewTrigger.append(previewLabel);
+  previewTrigger.addEventListener('click', () => openImagePreview(item));
+  card.append(previewTrigger);
 
   const details = document.createElement('div');
   details.className = 'meta';
@@ -252,11 +301,6 @@ function makeCard(item) {
   sourceLabel.className = 'source-label';
   sourceLabel.textContent = item.source;
   details.append(sourceLabel);
-
-  const creator = document.createElement('p');
-  creator.className = 'creator';
-  creator.textContent = item.creator;
-  details.append(creator);
 
   const license = document.createElement('a');
   license.className = 'license-link';
@@ -273,23 +317,22 @@ function makeCard(item) {
     details.append(missingLicenseUrl);
   }
 
+  const moreDetails = document.createElement('details');
+  moreDetails.className = 'card-details';
+  const moreSummary = document.createElement('summary');
+  moreSummary.textContent = 'More details';
+  moreDetails.append(moreSummary);
+  const creator = document.createElement('p');
+  creator.className = 'creator';
+  creator.textContent = `Creator: ${item.creator}`;
+  moreDetails.append(creator);
   const source = document.createElement('a');
   source.className = 'source-link';
   source.href = item.sourceUrl;
   source.target = '_blank';
   source.rel = 'noopener noreferrer';
   source.textContent = 'Open original source';
-  details.append(source);
-
-  const actions = document.createElement('div');
-  actions.className = 'card-actions';
-  const reuse = document.createElement('button');
-  reuse.type = 'button';
-  reuse.className = 'reuse-button';
-  reuse.textContent = 'I reused this instead';
-  reuse.setAttribute('aria-label', `Count ${item.title} as reused instead of generating`);
-  reuse.addEventListener('click', () => recordReuse(reuse));
-  actions.append(reuse);
+  moreDetails.append(source);
 
   const copy = document.createElement('button');
   copy.type = 'button';
@@ -303,7 +346,18 @@ function makeCard(item) {
       setStatus('Could not access the clipboard. Open the source for attribution details.', 'error');
     }
   });
-  actions.append(copy);
+  moreDetails.append(copy);
+  details.append(moreDetails);
+
+  const actions = document.createElement('div');
+  actions.className = 'card-actions';
+  const reuse = document.createElement('button');
+  reuse.type = 'button';
+  reuse.className = 'reuse-button';
+  reuse.textContent = 'Reuse instead';
+  reuse.setAttribute('aria-label', `Count ${item.title} as reused instead of generating`);
+  reuse.addEventListener('click', () => recordReuse(reuse));
+  actions.append(reuse);
 
   const selectLabel = document.createElement('label');
   selectLabel.className = 'select-result';
@@ -328,6 +382,41 @@ function makeCard(item) {
 
   card.append(details);
   return card;
+}
+
+function openImagePreview(item) {
+  const dialog = $('image-preview');
+  const image = $('preview-image');
+  const imageMessage = $('preview-image-message');
+  let usingThumbnail = !item.imageUrl || item.imageUrl === item.thumbnail;
+
+  $('preview-title').textContent = item.title;
+  $('preview-source').textContent = item.source;
+  $('preview-license').textContent = `License: ${EcoLensCore.licenseLabel(item)}`;
+  $('preview-creator').textContent = `Creator: ${item.creator}`;
+  $('preview-source-link').href = item.sourceUrl;
+  const licenseLink = $('preview-license-link');
+  licenseLink.hidden = !item.licenseUrl;
+  if (item.licenseUrl) licenseLink.href = item.licenseUrl;
+  else licenseLink.removeAttribute('href');
+  image.alt = item.title;
+  image.hidden = false;
+  imageMessage.classList.add('hidden');
+  imageMessage.textContent = '';
+  image.onerror = () => {
+    if (!usingThumbnail) {
+      usingThumbnail = true;
+      image.src = item.thumbnail;
+      imageMessage.textContent = 'Full-size preview unavailable; showing the catalog thumbnail.';
+      imageMessage.classList.remove('hidden');
+      return;
+    }
+    image.hidden = true;
+    imageMessage.textContent = 'Preview unavailable. Open the original source to view this image.';
+    imageMessage.classList.remove('hidden');
+  };
+  image.src = usingThumbnail ? item.thumbnail : item.imageUrl;
+  dialog.showModal();
 }
 
 function updateCompareButton() {
@@ -359,7 +448,7 @@ function compareSelected() {
     const option = document.createElement('article');
     option.className = 'compare-option';
     const image = document.createElement('img');
-    image.src = item.thumbnail;
+    image.src = item.imageUrl || item.thumbnail;
     image.alt = item.title;
     option.append(image);
     const title = document.createElement('h3');
@@ -408,7 +497,8 @@ async function runSearch() {
   const inspection = EcoLensCore.inspectPrompt(promptBox.value);
   if (!sourcePreferencesReady || !inspection.prompt || inspection.hasWarning) return;
   const requestId = ++promptRequestId;
-  searchButton.disabled = true;
+  searchInProgress = true;
+  setLoading(true);
   setStatus('Classifying prompt and preparing a template suggestion…', 'loading');
   try {
     const workflow = await EcoLensCore.processPromptBackend(inspection.prompt, {
@@ -462,20 +552,32 @@ async function runSearch() {
     renderResults([]);
     setStatus(`Prompt improvement failed: ${error.message}. Try again.`, 'error');
   } finally {
-    if (requestId === promptRequestId) updatePrivacy();
+    if (requestId === promptRequestId) {
+      searchInProgress = false;
+      setLoading(false);
+      updatePrivacy();
+    }
   }
 }
 
 promptBox.addEventListener('input', () => {
   promptRequestId += 1;
+  const interruptedSearch = searchInProgress;
+  searchInProgress = false;
+  setLoading(false);
   lastImprovement = null;
   promptImprovementPanel.classList.add('hidden');
   renderSearchDetails([]);
+  if (interruptedSearch) setStatus('Search paused because the prompt changed.');
   updatePrivacy();
   schedulePanelStateSave();
 });
 searchButton.addEventListener('click', runSearch);
 sourceInputs.forEach((input) => input.addEventListener('change', saveSourcePreferences));
+$('close-image-preview').addEventListener('click', () => $('image-preview').close());
+$('image-preview').addEventListener('click', (event) => {
+  if (event.target === $('image-preview')) $('image-preview').close();
+});
 $('copy-improved-prompt').addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(improvedPrompt.value);

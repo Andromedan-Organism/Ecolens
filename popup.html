@@ -10,7 +10,7 @@
     <header class="app-header">
       <div class="header-top">
         <div class="brand-copy">
-          <p class="eyebrow">Open-licensed alternative to LLM-generated images</p>
+          <p class="eyebrow">Open-licensed image search</p>
           <h1>EcoLens</h1>
         </div>
         <div class="header-art" aria-hidden="true">
@@ -22,83 +22,56 @@
       </div>
       <div class="header-caption">
         <span>Reuse before generation.</span>
-        <span>OPENVERSE + COMMONS</span>
+        <span>OPEN IMAGE SOURCES</span>
       </div>
     </header>
     <main>
-      <section class="impact-panel" aria-labelledby="impact-title">
-        <div class="impact-heading">
-          <div>
-            <p class="eyebrow">YOUR REUSE IMPACT</p>
-            <h2 id="impact-title">Small choices add up</h2>
-          </div>
-          <span class="local-badge">SAVED ON THIS DEVICE</span>
-        </div>
-        <p class="impact-intro">Only images you mark as reused instead of generating count here.</p>
-        <div class="impact-metrics" aria-live="polite">
-          <div class="metric">
-            <strong id="reuse-count">0</strong>
-            <span>confirmed reuses</span>
-          </div>
-          <div class="metric">
-            <strong id="energy-estimate">0.0 Wh</strong>
-            <span>estimated energy avoided</span>
-          </div>
-          <div class="metric">
-            <strong id="carbon-estimate">0.0 g</strong>
-            <span>estimated CO₂e avoided</span>
-          </div>
-        </div>
-        <details class="impact-method">
-          <summary>How the estimate works</summary>
-          <p>
-            Each confirmation represents one generation you say you avoided. We use a research benchmark of
-            2.907 Wh per image and estimate about 0.9 g CO₂e using that study's AWS us-west-2 grid intensity.
-            This gross estimate does not subtract EcoLens search/network use or hardware impacts. It is not a
-            measurement of your activity; models, image settings, and electricity mix vary.
-          </p>
-          <a href="https://arxiv.org/abs/2311.16863" target="_blank" rel="noopener noreferrer">
-            Luccioni et al., ACM FAccT 2024
-          </a>
-        </details>
-        <p class="sdg-note">
-          Reuse supports the aims of
-          <a href="https://sdgs.un.org/goals/goal12" target="_blank" rel="noopener noreferrer">SDG 12</a>
-          and
-          <a href="https://sdgs.un.org/goals/goal13" target="_blank" rel="noopener noreferrer">SDG 13</a>.
-          EcoLens is not affiliated with or endorsed by the UN.
-        </p>
-      </section>
-
       <section class="search-panel" aria-labelledby="prompt-label">
         <label id="prompt-label" for="prompt">What image are you looking for?</label>
         <textarea id="prompt" rows="3" placeholder="e.g. A red fox in a snowy forest"></textarea>
         <p id="privacy" class="privacy" aria-live="polite">
           A limited local check can warn about some personal details. It cannot guarantee a prompt is safe to share.
         </p>
-        <p class="disclosure">
-          Your prompt is sent to EcoLens for rule-based classification and template improvement. Search-eligible prompts are forwarded to selected image sources; personal/edit prompts skip source search. Your draft and results are kept in this browser session so you can reopen the panel.
-        </p>
-        <fieldset id="sources" class="sources">
-          <legend>Search sources</legend>
-          <label><input type="checkbox" name="source" value="openverse" checked /> Openverse</label>
-          <label><input type="checkbox" name="source" value="wikimedia" checked /> Wikimedia Commons</label>
-          <label><input type="checkbox" name="source" value="clevelandart" checked /> Cleveland Museum of Art (CC0)</label>
-          <p>Choices are saved on this browser. Commons results are limited to CC0, public-domain, CC BY, and CC BY-SA. Museum results include only artworks with CC0 image assets.</p>
-        </fieldset>
+        <details class="privacy-details">
+          <summary>Privacy and source details</summary>
+          <p>
+            Your prompt is sent to EcoLens for rule-based classification and template improvement. Search-eligible
+            prompts are forwarded to selected image sources; personal/edit prompts skip source search. Drafts and
+            results are kept in this browser session. The local warning check can miss sensitive details; a clean
+            result is not a safety guarantee.
+          </p>
+          <p>
+            Commons results are limited to CC0, public-domain, CC BY, and CC BY-SA. Museum results include only
+            artworks with CC0 image assets.
+          </p>
+        </details>
+        <details class="source-settings">
+          <summary>Search sources <span id="source-selection-summary">3 selected</span></summary>
+          <fieldset id="sources" class="sources">
+            <legend class="visually-hidden">Choose image sources</legend>
+            <label><input type="checkbox" name="source" value="openverse" checked /> Openverse</label>
+            <label><input type="checkbox" name="source" value="wikimedia" checked /> Wikimedia Commons</label>
+            <label><input type="checkbox" name="source" value="clevelandart" checked /> Cleveland Museum of Art (CC0)</label>
+            <p>Choices are saved on this browser.</p>
+          </fieldset>
+        </details>
         <button id="search" class="primary" disabled>Improve prompt / find images</button>
       </section>
 
       <section id="prompt-improvement" class="prompt-improvement hidden" aria-labelledby="prompt-improvement-title">
-        <h2 id="prompt-improvement-title">Improved prompt</h2>
-        <p id="prompt-classification" class="prompt-classification"></p>
-        <textarea id="improved-prompt" rows="6" readonly aria-label="Improved prompt text"></textarea>
-        <button id="copy-improved-prompt" class="copy" type="button">Copy improved prompt</button>
-        <p class="template-note">This is a deterministic template suggestion, not an AI-generated rewrite.</p>
+        <details>
+          <summary id="prompt-improvement-title">
+            Improved prompt <span id="prompt-classification" class="prompt-classification"></span>
+          </summary>
+          <textarea id="improved-prompt" rows="5" readonly aria-label="Improved prompt text"></textarea>
+          <button id="copy-improved-prompt" class="copy" type="button">Copy improved prompt</button>
+          <p class="template-note">Template suggestion, not an AI-generated rewrite.</p>
+        </details>
       </section>
 
       <div id="status" class="status" role="status" aria-live="polite">
-        Search selected sources for openly licensed image results.
+        <span id="loading-indicator" class="loading-indicator hidden" aria-hidden="true"></span>
+        <span id="status-message">Search selected sources for openly licensed image results.</span>
       </div>
       <details id="search-details" class="search-details hidden">
         <summary>Search phrases and filters</summary>
@@ -107,6 +80,68 @@
       </details>
       <section id="results" class="results" aria-label="Search results"></section>
       <section id="comparison" class="comparison hidden" aria-live="polite"></section>
+      <details class="impact-panel">
+        <summary class="impact-summary">
+          <span>Reuse impact</span>
+          <span><strong id="reuse-count">0</strong> confirmed reuses</span>
+        </summary>
+        <div class="impact-content">
+          <p class="impact-intro">Only images you mark as reused instead of generating count here.</p>
+          <div class="impact-metrics" aria-live="polite">
+            <div class="metric">
+              <strong id="energy-estimate">0.0 Wh</strong>
+              <span>estimated energy avoided</span>
+            </div>
+            <div class="metric">
+              <strong id="carbon-estimate">0.0 g</strong>
+              <span>estimated CO₂e avoided</span>
+            </div>
+          </div>
+          <details class="impact-method">
+            <summary>How the estimate works</summary>
+            <p>
+              Each confirmation represents one generation you say you avoided. We use a research benchmark of
+              2.907 Wh per image and estimate about 0.9 g CO₂e using that study's AWS us-west-2 grid intensity.
+              This gross estimate does not subtract EcoLens search/network use or hardware impacts. It is not a
+              measurement of your activity; models, image settings, and electricity mix vary.
+            </p>
+            <a href="https://arxiv.org/abs/2311.16863" target="_blank" rel="noopener noreferrer">
+              Luccioni et al., ACM FAccT 2024
+            </a>
+          </details>
+          <p class="sdg-note">
+            Reuse supports the aims of
+            <a href="https://sdgs.un.org/goals/goal12" target="_blank" rel="noopener noreferrer">SDG 12</a>
+            and
+            <a href="https://sdgs.un.org/goals/goal13" target="_blank" rel="noopener noreferrer">SDG 13</a>.
+            EcoLens is not affiliated with or endorsed by the UN.
+          </p>
+        </div>
+      </details>
+      <dialog id="image-preview" class="image-preview" aria-labelledby="preview-title">
+        <div class="preview-header">
+          <div>
+            <h2 id="preview-title"></h2>
+            <p id="preview-source" class="preview-source"></p>
+          </div>
+          <button id="close-image-preview" class="preview-close" type="button" aria-label="Close image preview">
+            Close
+          </button>
+        </div>
+        <div class="preview-stage">
+          <img id="preview-image" alt="" />
+          <p id="preview-image-message" class="preview-image-message hidden"></p>
+        </div>
+        <div class="preview-meta">
+          <span id="preview-license"></span>
+          <span id="preview-creator"></span>
+        </div>
+        <div class="preview-actions">
+          <a id="preview-source-link" target="_blank" rel="noopener noreferrer">Open original source</a>
+          <a id="preview-license-link" target="_blank" rel="noopener noreferrer">Review license terms</a>
+        </div>
+        <p class="preview-note">Previewing an image does not grant reuse rights. Check the source and license before using it.</p>
+      </dialog>
       <footer>
         Always verify the original source and license. EcoLens does not determine whether your use is legally permitted.
       </footer>
